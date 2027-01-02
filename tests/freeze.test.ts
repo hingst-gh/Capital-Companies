@@ -585,10 +585,14 @@ describe('standing still', () => {
     for (const f of twin.facilities) f.paused = true;
     for (const f of s.facilities) f.paused = true;
     freeze(s);
-    week(s); week(twin);
-    for (const k of ['lanes', 'terminals', 'cityTerminals', 'public'] as const) expect(s.haul!.last![k], k).toBe(twin.haul!.last![k]);
-    // From then on the two worlds drift apart a little: a founder's shares are sold, and nobody draws its land, people and prices. The room never does, and nor do fees by much.
     const own = (w: GameState): number => [...Object.values(w.laneFees ?? {}), ...E.terminalsOf(w).map((t) => t.last?.fee ?? 0)].reduce((a, x) => a + x, 0), room = (w: GameState): number[] => [...E.lanesOf(w).map((l) => l.level), ...E.terminalsOf(w).map(E.roomOfTerminal)];
+    week(s); week(twin);
+    // The room is the same and so is the fee of every lane and airfield of the player. What carriers get for all freight is not to the cent: a paused
+    // company still has its crews' people to house, who are not there in the frozen world, so homes buy a ten-thousandth less and a few units in
+    // 255,000 are not hauled (measured 2027-01-02: 8 units, $29 of $454,000 in lane fees). Until then those units happened to cross no lane.
+    for (const k of ['lanes', 'terminals', 'cityTerminals', 'public'] as const) expect(Math.abs(s.haul!.last![k] / twin.haul!.last![k] - 1), k).toBeLessThan(0.0003);
+    expect(room(s)).toEqual(room(twin)); expect(own(s)).toBe(own(twin)); expect(own(s)).toBeGreaterThan(0);
+    // From then on the two worlds drift apart a little: a founder's shares are sold, and nobody draws its land, people and prices. The room never does, and nor do fees by much.
     const paid = (w: GameState): number => w.haul!.last!.lanes + w.haul!.last!.terminals, sums = [0, 0];
     for (let i = 0; i < 79; i++) {
       week(s); week(twin);

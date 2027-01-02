@@ -494,8 +494,12 @@ export const K = {
   /** A player's offer counts as equal value to a computer-run maker's own output when it is within this share of it. Two rivals' prices never
    *  match to the cent, so without it a player priced at the going rate would win only the dearer rival's custom. */
   playerTieEdge: 0.01,
-  /** A block of their buildings shrinks when it runs below this share of capacity. */
+  /** A block of their buildings grows when it runs above this share of capacity. */
+  aiGrowAbove: 0.97,
+  /** A block of their buildings shrinks when it runs below this share of capacity, unless the buildings left would then be full enough to grow again. */
   aiShrinkBelow: 0.9,
+  /** A full block of stores grows only when the larger one would still fill this share of its shelves. It lies a little over the closing line, so that a small change in custom does not close the new store again. */
+  aiStoreGrowFill: 0.92,
   /** The most of a block they close in one month. */
   aiShrinkMax: 0.1,
   /**
@@ -522,6 +526,10 @@ export const K = {
   aiStoreStockWeeks: 3,
   /** They add or shed this share of a block's buildings at a time, at most once a month. */
   aiGrowStep: 0.07,
+  /** They put less than this share of their cash into one step: a whole step where that pays for it, and otherwise as many buildings as it does pay for. */
+  aiGrowCashShare: 0.5,
+  /** A part of a step leaves them at least this many weeks of their costs in cash. Without it a maker that is always short of a whole step would run its cash down to nothing month after month. */
+  aiGrowKeepWeeks: 2,
   /** Weeks after a player first sells a product nobody else makes before a computer-run company enters it. */
   aiEntryDelayTicks: 96,
   /** Its first block, as a share of the player's capacity in that product. */

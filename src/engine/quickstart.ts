@@ -38,7 +38,7 @@ import type { Founder } from './skills.ts';
 import { addLot, partOf } from './lots.ts';
 import { companyNameOf, holdingOf, takeBackBatches } from './state.ts';
 import type { AheadBatch, Facility, GameState } from './state.ts';
-import { betweenTicks, inWorkOrder, inputOffers, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
+import { betweenTicks, inWorkOrder, inputOffers, inputOrders, placeOf, weeklyNeeds, weeklyUse, workAhead } from './tick.ts';
 import type { EarlyFill, InputOffer } from './tick.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { setBySuggestion } from './stock.ts';
@@ -159,7 +159,7 @@ export function sourceWait(s: GameState): number {
 function needsOfRealm(s: GameState): NonNullable<GameState['realmNeeds']> {
   if (s.realmNeeds) return s.realmNeeds;
   const out: NonNullable<GameState['realmNeeds']> = {}, world = worldOf(s);
-  for (const c of runningOf(world)) for (const [id, n] of weeklyNeeds(c, world.tick + 1)) out[id] = (out[id] ?? 0) + n;
+  for (const c of runningOf(world)) for (const [id, n] of weeklyUse(c, world.tick + 1)) out[id] = (out[id] ?? 0) + n;
   return out;
 }
 /** Buys everything the company would order at the coming tick: machines first, since a building without them needs no inputs. Changes the state it is given. */

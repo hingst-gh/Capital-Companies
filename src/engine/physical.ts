@@ -173,10 +173,10 @@ export function chemPerSoilPoint(f: Facility): number {
 export function soilFloorOf(c: GameState, f: Facility): number {
   return f.soilFloor ?? (c.ai ? K.aiSoilFloor : 0);
 }
-/** Soil points the farm wants to win back this week. */
-export function soilWanted(c: GameState, f: Facility): number {
+/** Soil points the farm wants to win back this week, once the week's work has worn off `wear` more. */
+export function soilWanted(c: GameState, f: Facility, wear = 0): number {
   if (!isCrop(f.recipe) || f.buildTicksLeft > 0) return 0;
-  return Math.min(K.soilMaxRestorePerWeek, Math.max(0, Math.min(1, soilFloorOf(c, f)) - soilOf(f)));
+  return Math.min(K.soilMaxRestorePerWeek, Math.max(0, Math.min(1, soilFloorOf(c, f)) - (wear > 0 ? Math.max(K.soilMin, soilOf(f) - wear) : soilOf(f))));
 }
 
 // --- Deposits -------------------------------------------------------------------------------

@@ -235,6 +235,13 @@ let storeMargin: ((s: GameState, store: ProductId, city: number) => number | nul
 export function setStoreMargin(fn: typeof storeMargin): void { storeMargin = fn; }
 /** Set by the tick module: how much of a store's shelf space would sell in a city, and what a player's store keeps on a unit of it, by what shoppers there spend and who else sells to them. */
 let storeOutlook: ((s: GameState, store: ProductId, city: number, open: number, traffic: number, quality: number, extra: boolean) => { sold: number; kept: number }) | null = null;
+/** How full a computer-run company's shelves in a city would be with some stores more (`storeFill` in `tick.ts`). */
+export let storeFill: ((c: GameState, store: ProductId, city: number, more: number) => number) | null = null;
+export function setStoreFill(fn: typeof storeFill): void { storeFill = fn; }
+/** How many buildings a computer-run company adds to a block of `n` in one step. */
+export const growStep = (n: number): number => Math.max(1, Math.round(n * K.aiGrowStep));
+/** How many of `n` idle stores it closes at a time: the emptier they sit the more, up to a set share. */
+export const idleStores = (n: number, util: number): number => Math.min(n - 1, Math.max(1, Math.round(n * Math.min(K.aiShrinkMax, 1 - util / K.aiPlanUtil))));
 export function setStoreOutlook(fn: typeof storeOutlook): void { storeOutlook = fn; }
 /** Set by the tick module: what a player's building can expect to buy an input at in a city, by the offers of today and its own limits: price, freight and quality. Null when nothing passes them. */
 let supplyQuote: ((s: GameState, recipe: ProductId, input: ProductId, city: number) => { unit: number; freight: number; quality: number } | null) | null = null;

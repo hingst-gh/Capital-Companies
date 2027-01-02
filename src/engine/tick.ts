@@ -57,7 +57,7 @@ import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, world
 import type { Lot } from './purchasing.ts';
 import { inputFreight } from './freight.ts';
 import { creditSpread, execEffect, fasterCustom, freightPartOf, machineWearOf, payExecutives, soilWearOf, startExecWeek } from './executives.ts';
-import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
+import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, soilWearPerWeek, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { addLot, blendOf, partOf, setGrade } from './lots.ts';
 import { agingResearch, researchLately, researchQuality, researchWeek, withResearch } from './research.ts';
@@ -65,7 +65,7 @@ import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } fro
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
 import { closeAuctions, labCosts, researchNotes, researchWriteDown, spentOnResearch } from './researchSale.ts';
-import { NO_BETTER_MACHINE, betterMachine, premiumLift, premiumPoints, takesPremium, usesInput, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setFillWeeks, setStoreMargin, setStoreOutlook, setSupplyQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { NO_BETTER_MACHINE, betterMachine, premiumLift, premiumPoints, takesPremium, usesInput, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setFillWeeks, setStoreFill, growStep, idleStores, setStoreMargin, setStoreOutlook, setSupplyQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -685,6 +685,24 @@ export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> 
   return needs;
 }
 /**
+ * What a company uses of each product in a week, for what the realm as a whole needs: what its recipes take, and the chemicals its farms spread to hold
+ * their soil (`tendSoil`), which are in no recipe's required inputs. They are bought as they are spread, so nobody stocks up for them.
+ */
+export function weeklyUse(s: GameState, tick: number): Map<ProductId, number> {
+  const use = weeklyNeeds(s, tick);
+  let soil = 0;
+  for (const f of s.facilities) if (isCrop(f.recipe)) soil += soilChemicals(s, f, capacityOf(f, tick) > 0 ? soilWearOf(s) : 0);
+  if (soil > 0) use.set(CHEMICALS, (use.get(CHEMICALS) ?? 0) + soil);
+  return use;
+}
+/** The chemicals a farm will spread this week, in milli-units, when the week's work wears its soil by `wear` times the ordinary. */
+function soilChemicals(s: GameState, f: Facility, wear: number): number {
+  const need = Math.round(soilWanted(s, f, soilWearPerWeek(f.recipe, f.site) * wear) * chemPerSoilPoint(f));
+  return f.chemCap === undefined ? need : Math.min(need, chemicalsFor(f.chemCap, priceOf(s, CHEMICALS)));
+}
+/** The chemicals a farm's weekly cap pays for at a price, with the labor to spread them. */
+const chemicalsFor = (cap: number, unit: number): number => Math.floor((cap * 1000) / Math.max(1, unit * (1 + K.soilRestoreLaborShare)));
+/**
  * What a company plans to use of each product in the week. For a computer-run company that is less than `weeklyNeeds` of a service sold to companies: see
  * `ownWork`. What it planned on top would be work for nobody, on offer beside everybody else's.
  */
@@ -1105,29 +1123,27 @@ export function storeOutlook(s: GameState, store: ProductId, city: number, open:
   if (!out) memo.kept.set(key, out = shopWithStore(s, store, city, open, traffic, quality, extra));
   return out;
 }
-function shopWithStore(s: GameState, store: ProductId, city: number, open: number, traffic: number, quality: number, extra: boolean): StoreOutlook {
-  const companies = runningOf(worldOf(s)), econ = economyOf(s), T = tunedRecipes();
-  // Every company's shelf space by city and format, as the week opens it. `draw` is how many shoppers a thousandth of it brings.
-  interface Shelf { c: GameState; store: ProductId; city: number; open: number; draw: number; f?: Facility; prestige?: number; cap: { left: number } }
-  const shelves = companies.map((c): Shelf[] => {
+/** Every company's shelf space of one format in one city, as the week opens it. `draw` is how many shoppers a thousandth of it brings. */
+interface StreetShelf { c: GameState; store: ProductId; city: number; open: number; draw: number; f?: Facility; prestige?: number; cap: { left: number } }
+/** A store of ours that does not stand yet, or a part of what we have that is looked at on its own (`extra` false). */
+interface PlannedStore { store: ProductId; city: number; open: number; traffic: number; quality: number; extra: boolean }
+/** The realm's stores, with `plan` among them when it is given, ready to go through a week's shopping as often as wanted: `shop` leaves in every `cap` the space that stays unsold, and says what our planned store keeps. */
+function storeStreet(s: GameState, plan?: PlannedStore): { shelves: StreetShelf[]; ours: { left: number }; shop: () => number } {
+  const companies = runningOf(worldOf(s)), econ = economyOf(s);
+  const shelves = companies.map((c): StreetShelf[] => {
     const space = new Map<string, number>();
     for (const f of c.facilities) if (isStore(f.recipe)) { const k = `${f.city ?? 0}:${f.recipe}`; space.set(k, (space.get(k) ?? 0) + capacityOf(f, s.tick + 1)); }
-    if (!extra && c === s) { const k = `${city}:${store}`; space.set(k, (space.get(k) ?? 0) - open); }
+    if (plan && !plan.extra && c === s) { const k = `${plan.city}:${plan.store}`; space.set(k, (space.get(k) ?? 0) - plan.open); }
     return [...space].filter(([, n]) => n > 0).map(([k, n]) => {
       const [at, id] = k.split(':') as [string, ProductId], f = openStore(c, id, Number(at));
       return { c, store: id, city: Number(at), open: n, draw: storeDraw(c, id, Number(at), 1, f), f, prestige: jointPrestige(c, storesAt(c, id, Number(at)), s.tick + 1), cap: { left: n } };
     });
   });
-  // What ours would put on its shelves, and how well thought of it is: a store that stands as it is today, a new one as it will be after a year with these goods.
-  const planned = new Map(merchOf(store).map((g) => [g, goodQuote(s, g, city, buyLimitOf(s, store, g))]));
-  const worst = Math.min(...[...planned].flatMap(([g, q]) => (q && hasQuality(g) ? [q.quality] : [])));
-  const prestige = (extra ? undefined : jointPrestige(s, storesAt(s, store, city), s.tick + 1)) ?? (Number.isFinite(worst) ? prestigeAfter(s, worst, K.ticksPerYear) : K.prestige.neutral);
-  const ours = { left: open };
-  const draw = ((open * storeThroughput(store)) / 1000 / merchOf(store).length) * (0.5 + quality / 100) * traffic;
+  const ours = { left: plan?.open ?? 0 }, own = plan && plannedShelf(s, plan);
   // Who sells each good, at what price. That stays as it is while the stores' sizes settle.
   const goods = CONSUMER_PRODUCTS.filter((id) => RECIPES[id].storable).map((id) => {
     // `space` is how much shelf a unit takes.
-    const offers: (GOffer & { shelf?: Shelf; space: number })[] = [], space = (of: ProductId): number => (1000 * shelfRef(id)) / storeThroughput(of);
+    const offers: (GOffer & { shelf?: StreetShelf; space: number })[] = [], space = (of: ProductId): number => (1000 * shelfRef(id)) / storeThroughput(of);
     companies.forEach((c, r) => {
       const h = c.inv[id];
       if (makes(c, id) && policyOf(c, id).sell && directOn(c, id)) {
@@ -1144,18 +1160,19 @@ function shopWithStore(s: GameState, store: ProductId, city: number, open: numbe
         }
       }
     });
-    const o = planned.get(id);
-    if (o) {
+    const o = own?.goods.get(id);
+    if (plan && o) {
+      const { store, city } = plan;
       // An online store adds what the parcel costs it to the price, and keeps none of that.
       const parcel = shipsEverywhere(store) ? parcelCostPerUnit(s, id, city).reduce((a, n) => a + n, 0) : 0;
-      offers.push({ r: companies.indexOf(s), store, home: city, everywhere: shipsEverywhere(store), unit: o.unit + parcel, quality: o.quality, relief: priceRelief(s, undefined), reach: 1, weight: draw, cap: ours, basis: o.cost + parcel, space: space(store), prestige });
+      offers.push({ r: companies.indexOf(s), store, home: city, everywhere: shipsEverywhere(store), unit: o.unit + parcel, quality: o.quality, relief: priceRelief(s, undefined), reach: 1, weight: own!.draw, cap: ours, basis: o.cost + parcel, space: space(store), prestige: own!.prestige });
     }
     return { id, going: shelfGoing(s, id), offers, lift: companies.map((c) => brandLiftOf(c, id)) };
   });
   const budgets = econ.map((_, c) => weekBudgets(s, c));
-  let kept = 0;
-  for (let round = 0; ; round++) {
-    kept = 0; ours.left = open;
+  const shop = (): number => {
+    let kept = 0;
+    ours.left = plan?.open ?? 0;
     for (const x of shelves.flat()) x.cap.left = x.open;
     for (const { id, going, offers, lift } of goods) {
       for (const o of offers) if (o.shelf) o.weight = o.shelf.draw * o.shelf.open;
@@ -1172,19 +1189,56 @@ function shopWithStore(s: GameState, store: ProductId, city: number, open: numbe
         });
       } });
     }
-    if (round >= OUTLOOK_ROUNDS) break;
-    // Computer-run companies close stores that stand idle and add to full ones (`rivalStep`), so a city with too many today has fewer by
-    // the time ours is known. They keep one in each city unless it has next to no custom.
-    for (const x of shelves.flat()) if (x.c.ai && x.open > 0) {
-      const one = T[x.store].capacityMilli, util = 1 - x.cap.left / x.open;
-      if (util > 0.97) x.open *= 1 + K.aiGrowStep;
-      else if (util < K.aiShrinkBelow && x.open > one) x.open = Math.max(one, (x.open * util) / K.aiPlanUtil);
+    return kept;
+  };
+  return { shelves: shelves.flat(), ours, shop };
+}
+/** What ours would put on its shelves, how many shoppers it draws and how well thought of it is: a store that stands as it is today, a new one as it will be after a year with these goods. */
+function plannedShelf(s: GameState, { store, city, open, traffic, quality, extra }: PlannedStore) {
+  const goods = new Map(merchOf(store).map((g) => [g, goodQuote(s, g, city, buyLimitOf(s, store, g))]));
+  const worst = Math.min(...[...goods].flatMap(([g, q]) => (q && hasQuality(g) ? [q.quality] : [])));
+  const prestige = (extra ? undefined : jointPrestige(s, storesAt(s, store, city), s.tick + 1)) ?? (Number.isFinite(worst) ? prestigeAfter(s, worst, K.ticksPerYear) : K.prestige.neutral);
+  return { goods, prestige, draw: ((open * storeThroughput(store)) / 1000 / merchOf(store).length) * (0.5 + quality / 100) * traffic };
+}
+function shopWithStore(s: GameState, store: ProductId, city: number, open: number, traffic: number, quality: number, extra: boolean): StoreOutlook {
+  const { shelves, ours, shop } = storeStreet(s, { store, city, open, traffic, quality, extra }), T = tunedRecipes();
+  const filled = (x: StreetShelf): number => 1 - x.cap.left / x.open;
+  let kept = shop();
+  // Computer-run companies close stores that stand idle and add to full ones (`rivalStep`), so a city with too many today has fewer by
+  // the time ours is known. They keep one in each city unless it has next to no custom.
+  for (let round = 0; round < OUTLOOK_ROUNDS; round++) {
+    const full: StreetShelf[] = [];
+    for (const x of shelves) if (x.c.ai && x.open > 0) {
+      const one = T[x.store].capacityMilli, util = filled(x), n = Math.round(x.open / one);
+      if (util > K.aiGrowAbove) {
+        // One store more is a small part of a large block, and in another city it takes no shoppers from ours.
+        if (n >= (n + growStep(n)) * K.aiShrinkBelow) x.open *= 1 + K.aiGrowStep;
+        else if (x.city === city || shipsEverywhere(x.store)) full.push(x);
+      }
+      else if (util < K.aiShrinkBelow && n > 1) x.open *= (n - idleStores(n, util)) / n;
       else if (util < K.aiCloseBelow && x.c.facilities.some((f) => f.recipe === x.store && (f.city ?? 0) !== x.city)) x.open = 0;
     }
+    // A small one that is full is added to where it would still be busy, each in turn, as each sees what the one before it did.
+    for (const x of full) {
+      const was = x.open, n = Math.max(1, Math.round(was / T[x.store].capacityMilli));
+      x.open *= (n + growStep(n)) / n;
+      shop();
+      if (filled(x) < K.aiStoreGrowFill) x.open = was;
+    }
+    kept = shop();
   }
   const sold = open - ours.left;
   return sold > 0 ? { sold: sold / open, kept: (kept * 1000) / sold } : { sold: 0, kept: 0 };
 }
+/** The part of its shelf space a computer-run company would sell in a city with `more` stores added to those it has there, everybody else as they are. */
+function storeFill(c: GameState, store: ProductId, city: number, more: number): number {
+  const { shelves, shop } = storeStreet(c), x = shelves.find((y) => y.c === c && y.store === store && y.city === city);
+  if (!x) return 0;
+  x.open += more * tunedRecipes()[store].capacityMilli;
+  shop();
+  return 1 - x.cap.left / x.open;
+}
+setStoreFill(storeFill);
 /** How often the computer-run stores are resized on the way to a settled city. More rounds move the answer by less than half a point of return. */
 const OUTLOOK_ROUNDS = 4;
 setStoreOutlook(storeOutlook);
@@ -1312,7 +1366,7 @@ function tendSoil(s: GameState, f: Facility): void {
   let need = Math.max(1, Math.round(want * perPoint));
   const quote = walkOffers(s, CHEMICALS, buyLimitOf(s, f.recipe, CHEMICALS), f.city ?? 0).peek();
   const unit = quote ? quote.unit + quote.freight : priceOf(s, CHEMICALS);
-  if (f.chemCap !== undefined) need = Math.min(need, Math.floor((f.chemCap * 1000) / Math.max(1, unit * (1 + K.soilRestoreLaborShare))));
+  if (f.chemCap !== undefined) need = Math.min(need, chemicalsFor(f.chemCap, unit));
   if (need <= 0) return;
   const held = takeStock(s, CHEMICALS, need, f.city ?? 0);
   if (held.freight > 0) payHaul(s, held);
@@ -2547,7 +2601,7 @@ export function advanceTick(s: GameState): void {
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.
   refreshEconomy(s);
   const realmNeeds: Partial<Record<ProductId, number>> = {};
-  for (const run of runs) for (const [id, n] of weeklyNeeds(run.c, tick)) realmNeeds[id] = (realmNeeds[id] ?? 0) + n;
+  for (const run of runs) for (const [id, n] of weeklyUse(run.c, tick)) realmNeeds[id] = (realmNeeds[id] ?? 0) + n;
   s.realmNeeds = realmNeeds;
   const makers: Partial<Record<ProductId, true>> = {};
   for (const r of computersOf(s)) for (const f of r.facilities) makers[f.recipe] = true;

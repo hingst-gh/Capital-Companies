@@ -879,3 +879,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The charge goes by specializations that span building types (`rangeLoad`): a building type that shares one with the rest weighs like a specialization, a product and its own ingredient inside one weigh like two specializations (`ownChainSteps`), and a company whose products share none pays what it did
 - [x] Each production step after the second costs more than the one before (`K.cuFurtherStepRise`, `furtherStepLoad`), so a whole chain on a new founder's first day runs over the cap and is no longer the best opening; nothing is locked
 - [x] Playtest option `TARGET` (share of the cap to run at) in `npm run playtest:reset`: coasting, at the cap and well over it, for a new and a rich founder
+
+## How computer-run companies grow (`rivalStep` in `src/engine/rivals.ts`, `tests/rivalGrowth.test.ts`)
+- [x] A building is closed only when the rest would stay under the growing line (`idleSites`), and a small block grows only when what its market wants keeps the new total over the closing line (`ordersFor`), so stores no longer open and close by turns; the lines are `K.aiGrowAbove` and `K.aiShrinkBelow`
+- [x] What farms spread to hold their soil counts in `realmNeeds` (`weeklyUse`), so makers of farm chemicals serve the farms and no longer a bottomless outside buyer
+- [x] A maker that cannot pay for a whole step builds the part it can pay for and keeps some weeks of costs (`affordableStep`)
+- [x] A computer-run store block goes through a week's shopping before it grows (`storeFill`), so a small city no longer keeps two half-busy stores; the preview of a player's store (`storeOutlook`) resizes the others by the same rule

@@ -502,7 +502,7 @@ export function reserveOf(c: GameState): number {
   let busy = 0, dearest = 0;
   for (const f of c.facilities) {
     const step = blockCost(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep)); // the step `rivalStep` takes
-    if (f.lastUtil > 0.97) busy += step;
+    if (f.lastUtil > K.aiGrowAbove) busy += step;
     dearest = Math.max(dearest, step);
   }
   let bonds = 0;

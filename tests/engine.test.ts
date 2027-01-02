@@ -1234,7 +1234,8 @@ describe('retail stores', () => {
       for (const id of goods) setShelf(x, id, { markup: K.retailMarkupRef + 0.25 });
       if (stance) configure(x, x.facilities[0].id, { stance });
     });
-    const sales = (g: GameState) => goods.reduce((a, id) => a + (g.flows[id]?.retailRevenue ?? 0), 0);
+    // Over the quarter after the opening. What so dear a store sells moves by a sixth from one week to the next with what it holds, in either direction; better staff sell a tenth more over the months.
+    const sales = (g: GameState) => { let sum = 0; for (let t = 0; t < K.ticksPerQuarter; t++) { advanceTick(g); sum += goods.reduce((a, id) => a + (g.flows[id]?.retailRevenue ?? 0), 0); } return sum; };
     const fair = sales(withStore()), high = sales(dear()), highElite = sales(dear('elite'));
     expect(high).toBeGreaterThan(0);
     expect(high).toBeLessThan(fair * 0.6);

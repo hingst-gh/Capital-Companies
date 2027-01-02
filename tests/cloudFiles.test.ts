@@ -96,10 +96,27 @@ describe('the switches of a test', () => {
     const env = { SERVE_GAME: '1', EMAIL_FROM: FROM };
     expect(deployed({ ...env, LIMIT_SIGN_IN: 'open' })).toEqual(deployed(env));
   });
+  const made = (GROW_WEEKS: string, answers = '') => withCloud(['-eo', 'pipefail', '-c', step('Make the world')], { PROJECT: 'p', REGION: 'r', TICK_JOB: 't', GROW_WEEKS }, answers);
+  const GIVE = 'run jobs update t --project=p --region=r --update-secrets=WORLD_SEED=world-seed:latest', TAKE = 'run jobs update t --project=p --region=r --remove-secrets=WORLD_SEED';
+  it('the seed of the map reaches only the run that makes the world, and only as a secret', () => {
+    // No input, no variable and no secret of GitHub: nothing that the workflow could show
+    expect([...part('on').matchAll(/^ {6}(\w+):$/gm)].map((m) => m[1])).toEqual(['make_world', 'grow_weeks']);
+    expect(flow).not.toMatch(/(inputs|vars|secrets|env)\.\w*seed/i);
+    expect(flow).not.toMatch(/\$\{?!?\w*SEED/);
+    expect(flow.match(/^.*seed.*$/gim)!.map((l) => l.trim())).toEqual([
+      'gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --update-secrets=WORLD_SEED=world-seed:latest',
+      'gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --remove-secrets=WORLD_SEED',
+    ]);
+    expect(step('Make the world').match(/WORLD_SEED/g)).toHaveLength(2);
+    // Nobody reads the secret here, and it is taken away after a failure too
+    expect(flow).not.toMatch(/secrets versions/);
+    const failed = made('0', `case "$*" in *execute*) exit 3 ;; esac`);
+    expect([failed.status, failed.calls.at(-1)]).toEqual([3, TAKE]);
+  });
   it('a new world is played forward only when weeks are given, and only when it is made', () => {
-    const made = (GROW_WEEKS: string) => withCloud(['-eo', 'pipefail', '-c', step('Make the world')], { PROJECT: 'p', REGION: 'r', TICK_JOB: 't', GROW_WEEKS }, ''), ok = { ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM };
-    expect(made('0')).toMatchObject({ status: 0, calls: ['run jobs execute t --project=p --region=r --args=src/server/tick/main.ts,--new --wait'] });
-    expect(made('60')).toMatchObject({ status: 0, calls: ['run jobs execute t --project=p --region=r --args=src/server/tick/main.ts,--new,--grow=60 --wait'] });
+    const ok = { ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM };
+    expect(made('0')).toMatchObject({ status: 0, calls: [GIVE, 'run jobs execute t --project=p --region=r --args=src/server/tick/main.ts,--new --wait', TAKE] });
+    expect(made('60')).toMatchObject({ status: 0, calls: [GIVE, 'run jobs execute t --project=p --region=r --args=src/server/tick/main.ts,--new,--grow=60 --wait', TAKE] });
     expect(part('on')).toMatch(/grow_weeks:\n.*\n {8}type: number\n {8}default: 0\n/);
     expect(flow).toMatch(/- name: Make the world\n {8}if: inputs\.make_world\n/);
     for (const weeks of ['0', '1', '60', '199', '200']) expect(checks({ ...ok, MAKE_WORLD: 'true', GROW_WEEKS: weeks }).status, weeks).toBe(0);
@@ -119,7 +136,7 @@ describe('the script for the pieces', () => {
   it('run again makes only the secret that is not there yet', () => {
     const r = again("'secrets describe allowed-emails'*"), made = (calls: string[]) => calls.filter((c) => /^(?:\S+ )+?(create|deploy|add|set-password|delete|pause|update|patch)(?= )/.test(c));
     expect([r.status, made(r.calls)]).toEqual([0, ['secrets create allowed-emails --project=some-game --replication-policy=automatic']]);
-    expect(r.calls.filter((c) => c.includes('secretmanager.secretAccessor')).map((c) => c.split(' ')[2])).toEqual(['database-url', 'auth-secret', 'email-api-key', 'google-client-secret', 'allowed-emails']);
+    expect(r.calls.filter((c) => c.includes('secretmanager.secretAccessor')).map((c) => c.split(' ')[2])).toEqual(['database-url', 'auth-secret', 'email-api-key', 'google-client-secret', 'allowed-emails', 'world-seed']);
     expect(made(again('nothing').calls)).toEqual([]);
   });
   it('makes every secret that a deployment reads', () => {

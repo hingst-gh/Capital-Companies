@@ -23,6 +23,15 @@ export function openingWorld(seed: number): GameState {
   nameStarter(w);
   return w;
 }
+/** What `WORLD_SEED` may be. The engine keeps 32 bits and takes 0 for 1, so nothing else would name a world of its own. The value is never part of a message. */
+export const BAD_SEED = 'WORLD_SEED is a whole number from 1 to 4294967295, or not set. Its value is not shown here.';
+/** The seed in `WORLD_SEED`: null when it is not set (also the word `unset`, which the secret holds at first), NaN when it is no seed. */
+export function secretSeed(text: string | undefined): number | null {
+  const s = text?.trim() ?? '';
+  if (s === '' || s === 'unset') return null;
+  const n = /^[1-9]\d{0,9}$/.test(s) ? Number(s) : NaN;
+  return n <= 0xffffffff ? n : NaN;
+}
 /** The most weeks a world can be played forward before it opens. */
 export const MAX_GROW = 200;
 /** Why a world cannot be played this many weeks forward, or null. */

@@ -805,6 +805,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
 - [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
 - [x] A new world can be played forward without players before it opens: `npm run tick -- --new --grow <weeks>`, the same for `reset world`, and a field in the deployment (`src/server/starter.ts`, `tests/grow.test.ts`)
+- [x] The seed of the map can be a secret: `WORLD_SEED`, from the secret `world-seed`, for the run that makes the world (`src/server/starter.ts`, `tests/worldSeed.test.ts`)
+- [ ] The owner puts a seed into `world-seed` before the world is made
+- [ ] Known limit: the seed can be found from the cities players see, and with it the dice of surveys (`docs/deploy.md`, "The seed of the map")
 - [ ] The owner decides whether the first test opens on a brand-new world or on one that was played forward
 - [ ] The owner runs the scripts and approves the first deployment
 - [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails

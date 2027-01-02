@@ -112,11 +112,11 @@ store() { # <secret>
   show gcloud secrets versions add "$1" --project="$PROJECT" --data-file=-
   if $DRY_RUN; then cat >/dev/null; else gcloud secrets versions add "$1" --project="$PROJECT" --data-file=- --format=none; fi
 }
-say 'Five secrets, which only the account of the server may read: the address of the database with its password, the key for signing in, the key'
-note 'of the email service, the secret of the Google sign-in and the list of who may sign in. List price: six versions are free, then $0.06 each a'
-note 'month. So $0. Each change of a secret adds a version, and the old one counts until you destroy it.'
+say 'Six secrets, which only the account of the server may read: the address of the database with its password, the key for signing in, the key'
+note 'of the email service, the secret of the Google sign-in, the list of who may sign in and the number the map of the world is made from.'
+note 'List price: six versions are free, then $0.06 each a month. So $0. Each change of a secret adds a version, and the old one counts until you destroy it.'
 confirm 'Make the secrets?' || die 'The rest needs the secrets.'
-for secret in database-url auth-secret email-api-key google-client-secret allowed-emails; do
+for secret in database-url auth-secret email-api-key google-client-secret allowed-emails world-seed; do
   if exists gcloud secrets describe "$secret" --project="$PROJECT"; then note "$secret is there already."; else
     run gcloud secrets create "$secret" --project="$PROJECT" --replication-policy=automatic
   fi
@@ -139,6 +139,8 @@ if has_version database-url; then note 'It is there already.'; else
 fi
 say 'The key for signing in, made up here and not shown'
 if has_version auth-secret; then note 'It is there already.'; else openssl rand -base64 32 | tr -d '\n' | store auth-secret; fi
+say 'The number the map of the world is made from. For now it holds the word unset, and you put your own in (docs/cloud-setup.md).'
+if has_version world-seed; then note 'It is there already.'; else printf unset | store world-seed; fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 say "The empty service '$SERVICE' and the empty jobs '$TICK_JOB' and '$MIGRATE_JOB', with Google's sample images"
@@ -182,5 +184,6 @@ Done$($DRY_RUN && printf ' (dry run: nothing was changed)' || true). What is lef
    1. Put the key of the email service into the secret email-api-key. The server does not start without one, unless EMAIL_SIGN_IN is off.
    2. Only for signing in with Google: put its secret into google-client-secret.
    3. Only for a test that not everybody may join: put the list of addresses into allowed-emails.
-   4. Deploy from GitHub with "make the world", then switch the schedule on.
+   4. Before the world is made: put a secret number for its map into world-seed, or anybody can work the map out.
+   5. Deploy from GitHub with "make the world", then switch the schedule on.
 TEXT

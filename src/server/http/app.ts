@@ -89,7 +89,7 @@ export interface InfoAnswer {
   /** In cents. `ownCash`: what a founder has to begin with. `forCourses`: the part of it that does not go into the company, and is there for courses. */
   start: { ownCash: number; forCourses: number };
   /** After how many days without its player a company is frozen. */ freezeAfterDays: number;
-  /** Changes when the catalog or the shape of the game does. */ version: string | null;
+  /** Changes when the shape of the game or the catalog does, but not with the cities in it. */ version: string | null;
 }
 /** `google`: whether a Google account is linked. `passkeys`: how many devices have fingerprint or face sign-in. */
 export interface AccountAnswer { email: string | null; joinedAt: string; google: boolean; passkeys: number }
@@ -235,6 +235,9 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   /** The same until the game itself changes, so it is made once. A browser may use it for a day, and for a week more while it asks for a new one. */
   let catalog: Page | null = null;
   const catalogPage = async (): Promise<Page> => (catalog ??= pageOf(catalogOf((await worlds.world()).state)));
+  /** What of the catalog anybody may have a mark of. Not the cities: with the public code, a mark of those would let somebody who never signed in try seeds until one fits. */
+  let mark: string | undefined;
+  const publicMark = async (): Promise<string> => (mark ??= pageOf({ ...catalogOf((await worlds.world()).state), cities: null }).etag.slice(1, 17));
   app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));
 
   if (gamePage) {
@@ -275,7 +278,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     return c.json<InfoAnswer>({
       clock: w ? clockOf(w) : null, date: s && { month, year }, baseRate: s && K.baseRate, companies: read ? runningOf(read.state).filter((c) => !isUnplayed(c, read.played)).length : 0,
       start: { ownCash: K.startingPersonalCash, forCourses: K.startingPersonalCash - K.startingInjection }, freezeAfterDays: (AWAY_TICKS * WEEK_MS) / 86_400_000,
-      signIn: { methods, remember: !!signIn }, version: s && `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}`,
+      signIn: { methods, remember: !!signIn }, version: s && `${SAVE_SCHEMA}-${await publicMark()}`,
     });
   });
 

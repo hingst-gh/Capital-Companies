@@ -92,7 +92,9 @@ The pages show only what the server offers. `GET /info`, asked without signing i
 ```
 
 where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it, and `start`, `freezeAfterDays` and `version` as
-well. Before there is a world, `clock`, `date`, `baseRate` and `version` are null and `companies` is 0. `methods` has `google` when its two
+well. Before there is a world, `clock`, `date`, `baseRate` and `version` are null and `companies` is 0.
+`companies` counts the computer-run companies and those an account plays, without the frozen ones. The company a new world is made with is not counted, listed or ranked
+until somebody plays it. `methods` has `google` when its two
 settings are there, and `passkey` unless the game's address is a bare number; on a development server it is `["dev"]`, and `remember` is false.
 
 - **Staying signed in.** `remember` true: a cookie for 30 days from the last visit. False: a cookie that goes with the browser, and a session that ends

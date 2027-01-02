@@ -112,6 +112,8 @@ start money, the welcome boost and new ids like anybody new, and no wipe is coun
 | History | Past orders, takeovers, closed bonds and the names of gone companies stay | No ranking is stored anywhere |
 
 One empty company that nobody plays stays as the world's first, as in a new world: the first person's company is still the root of the state.
+Players do not see it: it is on no leaderboard, not in the list of companies and not in the number on the landing page (`src/server/views/played.ts`). The same goes for other companies
+with nobody behind them, as after `--detach-players`, except that one with listed shares or with bonds stays in the list of companies, as the boards name it.
 
 ### How much it shakes the economy
 
@@ -311,6 +313,8 @@ There is no operator command to release a held week, and none is needed: **every
 2. Mend the cause. For a fault in the engine that is a new version: deploy it without **Make the world** ticked. For a world that is broken itself, go back to a copy with `copy restore` ([Saved copies](#saved-copies)).
 3. Let the next scheduled run take the week, or start the tick job by hand at once: `npm run tick`, in the container image `node src/server/tick/main.ts`, on Cloud Run with Execute on the page of the job. It ends with 0 and says
    `Week <n> published`.
+   If the held week was ended early with `--now`, give `--now` again: `npm run tick -- --now`, in the container image `node src/server/tick/main.ts --now`. Without it the job resolves the week at once, but waits for the week's
+   scheduled end before it publishes it. When that time has passed, both do the same.
 
 Starting it before the cause is mended does no harm. It ends with 20 again.
 

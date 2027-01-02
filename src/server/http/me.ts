@@ -5,6 +5,7 @@ import { worldOf } from '../../engine/realm.ts';
 import type { World } from '../../engine/realm.ts';
 import { playerView, publicView } from '../views/index.ts';
 import type { PlayerView } from '../views/index.ts';
+import type { Played } from '../views/played.ts';
 import type { Reader } from './reader.ts';
 
 /** `refused` names the waiting orders that would be refused as things stand. */
@@ -27,7 +28,7 @@ export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: strin
   const pages = new Map<string, PlayerPage & { mark: string }>();
   /** What everybody sees of a published world, worked out once for all who come for it. Nothing may change such a world, and it goes when the world does. */
   const shared = new WeakMap<World, { view: ReturnType<typeof publicView>; text: string }>();
-  const publicOf = (w: World) => { let v = shared.get(w); if (!v) { const view = publicView(w); shared.set(w, v = { view, text: JSON.stringify(view) }); } return v; };
+  const publicOf = (w: World, played: Played) => { let v = shared.get(w); if (!v) { const view = publicView(w, played); shared.set(w, v = { view, text: JSON.stringify(view) }); } return v; };
   return async (companyId) => {
     const had = pages.get(companyId);
     if (had && had.mark === await reader.mark(companyId)) {
@@ -36,7 +37,7 @@ export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: strin
     }
     const mine = await reader.mine(companyId);
     if (!mine) return null;
-    const all = publicOf(worldOf(mine.published)), view = playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged, mine.next, all.view);
+    const all = publicOf(worldOf(mine.published), mine.played), view = playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged, mine.next, all.view);
     const page = { mark: mine.mark, tick: view.tick, ...tagged(pageText({ view, refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) }, all.text)) };
     pages.delete(companyId); pages.set(companyId, page);
     if (pages.size > maxPages) pages.delete(pages.keys().next().value!);

@@ -30,6 +30,7 @@ import { WEEK_MS } from '../tick/run.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
 import type { RefusalKind } from '../previews.ts';
 import { companyStatements, fullRanks, PAST, pastStatements, ranksFor } from '../views/index.ts';
+import { isUnplayed } from '../views/played.ts';
 import { DEV_HEADER, GOOGLE_CALLBACK, UUID } from './auth.ts';
 import type { Asker, ResolveAccount } from './auth.ts';
 import { ApiError, STATUS } from './errors.ts';
@@ -268,11 +269,11 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   /** For a page nobody has signed in to yet. */
   app.get('/info', async (c) => {
     count(addressOf(c), 'signedOut');
-    const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]), s = there ? (await worlds.world()).state : null, w = s && await currentWeek(db, worldId, now?.());
+    const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]), read = there ? await worlds.world() : null, s = read && read.state, w = s && await currentWeek(db, worldId, now?.());
     const { month, year } = dateOf((s?.tick ?? 0) + 1);
     c.header('cache-control', `public, max-age=${INFO_SECONDS}`);
     return c.json<InfoAnswer>({
-      clock: w ? clockOf(w) : null, date: s && { month, year }, baseRate: s && K.baseRate, companies: s ? runningOf(s).length : 0,
+      clock: w ? clockOf(w) : null, date: s && { month, year }, baseRate: s && K.baseRate, companies: read ? runningOf(read.state).filter((c) => !isUnplayed(c, read.played)).length : 0,
       start: { ownCash: K.startingPersonalCash, forCourses: K.startingPersonalCash - K.startingInjection }, freezeAfterDays: (AWAY_TICKS * WEEK_MS) / 86_400_000,
       signIn: { methods, remember: !!signIn }, version: s && `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}`,
     });
@@ -291,9 +292,9 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   /** The leaderboards, as the asker may see them. Somebody without a company sees them as well, without a row of their own. */
   app.get('/ranks', signedIn('read'), async (c) => {
     await week(); // a world without a timetable has not started
-    const w = worldOf((await worlds.world()).state);
+    const { state, played } = await worlds.world(), w = worldOf(state);
     let all = ranked.get(w);
-    if (!all) ranked.set(w, all = fullRanks(w));
+    if (!all) ranked.set(w, all = fullRanks(w, played));
     return sendPage(c, pageOf(ranksFor(all, c.get('asker').companyId)), ASK_EVERY_TIME);
   });
 

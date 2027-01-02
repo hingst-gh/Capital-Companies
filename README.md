@@ -21,7 +21,7 @@ built. None of it has been deployed to the cloud, so there is no public game to 
 **The simulation engine** (`src/engine`, with its numbers in `src/data`). It is plain TypeScript, needs no browser, and can be run from a command
 line. It simulates:
 
-- **Products.** 96 goods and services in seven industries: the designer's catalog of 91, and five made for the government (M30 to M32, T15 and
+- **Products.** 97 goods and services in seven industries: the designer's catalog of 91, synthetic rubber split from tires, and five made for the government (M30 to M32, T15 and
   T16). Each has a recipe, and most need something another building makes.
 - **Cities and people.** Cities with their own districts, land prices, climate, wages and limited number of workers. People move to where the
   jobs are. Households spend by class: three kinds of workers, the jobless, and owners who live off company profits. The government buys goods too.

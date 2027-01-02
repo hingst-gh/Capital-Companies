@@ -274,6 +274,7 @@ function Reset({ v }: { v: PlayerView }) {
         {r.heldBonds > 0 && <Row head="Bonds it holds" cells={[{ text: 'to investors', tone: 'muted' }, usd(r.heldBonds)]} />}
         <Row head="Company cash" cells={[{ text: 'in full', tone: 'muted' }, usd(r.cash)]} />
         <Row head="Debts, bonds and tax owed" cells={[{ text: 'paid first', tone: 'muted' }, minus(r.debts)]} />
+        {r.severance > 0 && <Row head="Severance of executives" cells={[{ text: 'then', tone: 'muted' }, minus(r.severance)]} />}
         {r.shortfall > 0 && <Row head="Lenders lose" cells={['', { text: usd(r.shortfall), tone: 'amber' }]} />}
         <Row head="Outside holders" cells={[{ text: pct(1 - r.part), tone: 'muted' }, minus(r.outside)]} />
         <Row bold head="Your part" cells={[{ text: pct(r.part), tone: 'muted' }, usd(r.founderPart)]} />

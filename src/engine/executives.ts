@@ -85,13 +85,14 @@ export const severanceOwed = (s: GameState): number => (s.ai || !s.execs ? 0 : E
 export const nextRaise = (s: GameState, role: ExecRole): number => (s.execs?.[role] ? s.execs[role]!.raisedAt + EXEC.raiseEvery : 0);
 
 const dollars = (cents: number): string => `$${Math.ceil(cents / 100).toLocaleString('en-US')}`;
-/** Books a cost between two weeks. It counts for the year's tax at once, as the coming week starts from the books as they are then. */
+/** Books a cost between two weeks. What the cash does not cover becomes an overdraft. It counts for the year's tax at once, as the coming week starts from the books as they are then. */
 function spend(s: GameState, account: Account, cents: number): void {
   if (!cents) return;
-  post(s.ledger, { [account]: cents, cash: -cents }, s.cf, 'operating');
+  const cash = Math.min(cents, Math.max(0, s.ledger.cash));
+  post(s.ledger, { [account]: cents, cash: -cash, overdraft: cash - cents }, s.cf, 'operating');
   s.tax.ytdPretax -= cents;
 }
-/** Raises or lowers a seat by one level. Both are paid in cash, and never draw on the credit line. */
+/** Raises or lowers a seat by one level. The fee has to be there in cash. Severance has not: a company in trouble may always cut what it pays, and what its cash does not cover becomes an overdraft. */
 export function setExecLevel(s: GameState, role: ExecRole, level: number): string | null {
   const bad = badChoice(EXEC_ROLES)(role);
   if (bad) return 'No such executive';
@@ -107,9 +108,7 @@ export function setExecLevel(s: GameState, role: ExecRole, level: number): strin
     spend(s, 'hiring', fee);
     (s.execs ??= {})[role] = { level, raisedAt: s.tick, inForce: s.execs[role]?.inForce ?? 0 };
   } else {
-    const owed = severanceFor(s, role, level);
-    if (owed > s.ledger.cash) return `The severance is ${dollars(owed)}, and is paid in cash. The company is ${dollars(owed - Math.max(0, s.ledger.cash))} short`;
-    spend(s, 'severance', owed);
+    spend(s, 'severance', severanceFor(s, role, level));
     const seat = s.execs![role]!;
     seat.level = level; seat.inForce = Math.min(seat.inForce, level);
   }

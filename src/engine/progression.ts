@@ -160,12 +160,13 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const { total: assets, land } = clearance(s, forced);
   const stock = stockClearance(s, forced);
   const cash = l.cash;
-  const unbooked = unbookedTax(s); // profit since the last week closed is taxed like the rest
-  const debts = unbooked - (l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
+  const owes = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
   const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const heldBonds = heldBondsBid(s); // capital-markets: investors buy the bonds the company holds
   const gross = assets + stock + heldBonds + cash;
-  const severance = Math.min(severanceOwed(s), Math.max(0, gross - debts)); // after all debts, before any owner
+  // Severance comes after all debts and before any owner. It is a cost of the year, so what can be paid of it lowers the tax.
+  const leaving = severanceOwed(s), unbooked = unbookedTax(s, Math.min(leaving, Math.max(0, gross - owes - unbookedTax(s)))); // profit since the last week closed is taxed like the rest
+  const debts = owes + unbooked, severance = Math.min(leaving, Math.max(0, gross - debts));
   const proceeds = Math.max(0, gross - debts) - severance;
   const shortfall = Math.max(0, debts - gross);
   give = Math.min(1, Math.max(0, give));
@@ -196,7 +197,7 @@ function badReset(opts: unknown): string | null {
 function payOut(s: GameState, p: ResetPreview): void {
   const fo = founderOf(s), l = s.ledger;
   // 0. Income tax on the year so far, the week in progress included, joins the debts. What the sale below brings is not part of it.
-  bookIncomeTax(s);
+  bookIncomeTax(s, p.unbookedTax);
   // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes and terminals are closed.
   // Surveys and finds not built on are worth nothing to a buyer.
   const net = l.ppe + l.accumDep + l.land + l.surveys;

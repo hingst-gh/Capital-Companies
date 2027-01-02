@@ -219,4 +219,19 @@ export const OPS: HelpPage[] = [
         why: 'When none are in reach, nothing is bought and the building runs short. The number turns red then.' },
     ],
   },
+  { // both apps
+    key: 'ops/TEAM', title: 'OPS · TEAM',
+    intro: 'The executives who look after your company. Each one makes a part of it work better, for a fee once and for pay every week.',
+    steps: [
+      { id: 'seats', title: 'Executives', at: ['sec:Executives'],
+        what: 'Six seats, each with a part of the company to look after. A clerk fills a seat for nothing until you hire somebody, and all that runs by itself runs as well with a clerk.',
+        why: 'Compare what a better executive would save or add with what the seat costs every week. The fee is paid once, and the pay for as long as the seat is held.' },
+      { id: 'seat', title: 'One seat', at: ['.team tbody tr.tap'],
+        what: 'The level of the executive, the pay for a week, and the fee for the next level with when it opens. The seats do not wait for each other.',
+        why: 'Tap it to see what the seat changes now, what one level more would change, and what that does to your cash and your cap.' },
+      { id: 'cap', title: 'Who raises the cap', at: ['.team tbody tr.tap:nth-of-type(2)'],
+        what: 'The chiefs of operations, people and buying each raise the part of the complexity cap that is theirs: for buildings, for people and for different products.',
+        why: 'The higher cap counts at once, so it can be raised before a building is added. How fast you learn yourself still goes by your own cap, without theirs.' },
+    ],
+  },
 ];

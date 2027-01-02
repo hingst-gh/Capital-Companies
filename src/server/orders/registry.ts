@@ -136,6 +136,7 @@ const ORDERS = {
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),
+  setExecLevel: queued(E.setExecLevel, 'role', 'level'),
   resetCompany: endsCompany({
     ...queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
     notAfter: { resetCompany: 'A close is already waiting for this company', wipeAccount: OVER_WAITS },

@@ -127,6 +127,16 @@ const Prices = () => (
   </>
 );
 
+const Team = () => (
+  <Part id="ex-team"><Sec title="Executives" right="$310 a week" />
+    <div className="tw"><table className="t targets">
+      <thead><tr>{['Executive', 'Level', 'Pay a wk', 'Next level'].map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>
+      <tbody>
+        <tr><th scope="row">COO<span className="tag muted">buildings, upkeep, soil and deposits</span></th><td>1</td><td>$310</td><td>$9.0k<small>in 2 weeks</small></td></tr>
+        <tr><th scope="row">CPO<span className="tag muted">buying, stock and freight</span></th><td className="muted">clerk</td><td className="muted">–</td><td>$5.0k<small>open</small></td></tr>
+      </tbody>
+    </table></div></Part>
+);
 const Stock = () => (
   <>
     <Part id="ex-targets"><Sec title="Stock targets" right="what stores and services hold" />
@@ -192,7 +202,7 @@ const Wealth = () => (
 );
 
 /** By the name a step of the tour gives. */
-export const EXAMPLES: Record<string, (p: Body) => ReactNode> = { exceptions: Exceptions, land: Land, sites: Sites, building: Building, prices: Prices, stock: Stock, compare: Compare, bond: Bond, shares: Shares, wealth: Wealth };
+export const EXAMPLES: Record<string, (p: Body) => ReactNode> = { exceptions: Exceptions, land: Land, sites: Sites, building: Building, prices: Prices, stock: Stock, team: Team, compare: Compare, bond: Bond, shares: Shares, wealth: Wealth };
 
 /** An example in its place over the page, marked so that nobody takes it for their own company. */
 export function Example({ name, style, say = (text) => text }: { name: string; style: CSSProperties; say?: Body['say'] }) {

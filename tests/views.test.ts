@@ -341,7 +341,7 @@ describe('what is private about another company', () => {
   /** What in a preview may have decimals: shares and rates, points and levels, quality and grades, land, distance, people. Whatever else has them is money in parts of a cent. */
   const PARTS = new Set(['before', 'underWay', 'after', 'dragBefore', 'dragAfter', 'machineQ', 'landUnits', 'units', 'roic', 'free', 'bigOdds', 'grade', 'climate', 'size', 'use', 'km', 'priceRatio', 'partBefore', 'partAfter', 'part',
     'leastCoupon', 'mostCoupon', 'scoreBefore', 'scoreAfter', 'discount', 'float', 'founderAfter', 'priceMove', 'quality', 'growth', 'points', 'stockAt', 'pointsWhenReady', 'workforce', 'footprint', 'vertical', 'cleared', 'paceNow', 'paceAfter', 'giveLift',
-    'level', 'levelBefore', 'levelAfter', 'skillBefore', 'skillAfter', 'reliefBefore', 'reliefAfter', 'cover', 'loanRate', 'loadBefore', 'ownPartBefore', 'ownPartAfter',
+    'premiumRate', 'level', 'levelBefore', 'levelAfter', 'skillBefore', 'skillAfter', 'reliefBefore', 'reliefAfter', 'cover', 'loanRate', 'load', 'capBefore', 'capAfter', 'loadBefore', 'ownPartBefore', 'ownPartAfter',
     // Names that stand for money elsewhere.
     'build.complexity.limit', 'expand.complexity.limit', 'automate.complexity.limit', 'build.market.room', 'build.cities.room', 'buildList.room', 'survey.average', 'tender.premium', 'build.estimate.early.premium', 'switchPreview.before.early.premium', 'switchPreview.like.early.premium', 'switchPreview.after.early.premium']);
   const partCents = (v: unknown, path: string): string[] => Array.isArray(v) ? v.flatMap((x) => partCents(x, path)) : typeof v === 'object' && v !== null ? Object.entries(v).flatMap(([k, x]) => partCents(x, `${path}.${k}`))
@@ -357,6 +357,7 @@ describe('what is private about another company', () => {
       land: () => [{ city: 0, district: 'downtown', units: 5 }], askForPlot: (s) => [{ id: s.plots![0].id, price: 50_000_00 }, { id: 99, price: 1 }],
       survey: () => [{ city: 0, product: 'M1', plots: 2 }, { city: 0, product: 'F1' }], review: (s) => [{}, { takes: s.surveys!.map((x) => ({ id: x.id, tenure: 'rent' as const })) }], takeListed: () => [{ id: 1 }], buyOffer: () => [{ id: 'x' }],
       terminal: (s) => [{ kind: 'airport', city: 1 }, { kind: 'port', city: 0, plotId: s.plots![0].id }], lane: () => [{ mode: 'air', a: 0, b: 2 }, { mode: 'sea', a: 0, b: 0 }],
+      executive: () => [{ role: 'COO', level: 1 }, { role: 'CFO', level: 1 }, { role: 'CPO', level: 2 }],
       dividend: () => [{ amount: 1000_00 }], inject: () => [{ amount: 1000_00 }], debt: () => [{ kind: 'borrow', amount: 1000_00 }, { kind: 'repayTakeoverLoan', amount: 1000_00 }, { kind: 'repayAbsenceLoan', amount: 1000_00 }],
       bondIssue: () => [{ amount: 200_000_00, years: 5, coupon: 8, mode: 'partial' }], bondCall: (s) => [{ id: s.capital!.bonds[1].id }, { id: 12345 }], heldBondSale: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00 }],
       payTaxes: () => [{}, { credit: 1000_00 }], newShares: () => [{ n: 1000 }], ownShareSale: () => [{ n: 1000 }], tender: () => [{ n: 100, premium: 0.2 }], listing: () => [{ newShares: 1000, founderShares: 0 }],
@@ -453,6 +454,8 @@ describe('what is private about another company', () => {
       const args = { key: QUIET, n: 1000, side: 'buy' }, r = runPreview(PREVIEWS.shareOrder, E.cloneWorld(s), args) as PreviewResults['shareOrder'];
       expect(partCents(r, 'shareOrder')).toEqual([]);
       expect(r).toMatchObject({ refusal: null, crossesControl: true, takeover: { bill: expect.any(Number), fromCash: expect.any(Number) } });
+      // But what its executives get as they leave, and what that leaves of the cash in its last published books.
+      expect(r).toHaveProperty('takeover.severance', 0); expect((r as { takeover: object }).takeover).toMatchObject({ cashInBooks: expect.any(Number), cashLeft: expect.any(Number) });
       expect(text(r)).not.toMatch(/cashGained|debtsAssumed|buildings|After":[^,]*"?(grade|debt|load)|loadAfter|debtAfter|gradeAfter/);
       const effect = orderEffect(ORDER_TYPES.buyShares, E.cloneWorld(s), { key: QUIET, n: 1000, confirmTakeover: true });
       expect(effect).toMatchObject({ refusal: null, after: null });
@@ -532,7 +535,7 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research licences stock land freight funding founder'],
+      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research licences stock execs land freight funding founder'],
       [v.me.company, 'id name rating life load frozen rejoining'],
       [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough roughBefore'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
@@ -557,6 +560,7 @@ describe('the shape of a view', () => {
       [v.me.stock.rows[0].target, 'min max'], [v.me.stock.rows[0].suggestion, 'min max'],
       [v.me.stock.rows[0].history[0], 'units ranOut'],
       [v.me.stock.rows[0].risk[0], 'week stock forecast missed missedValue tied cover'],
+      [v.me.execs, 'pay seats'], [v.me.execs.seats[0], 'role title level pay nextPay fee severance wait lift effects'], [v.me.execs.seats[0].lift, 'span now next'], [v.me.execs.seats[0].effects[0], 'id now soon next'],
       [v.me.licences, 'offered taken'],
       [v.me.licences.taken.M17, 'maxRoyalty minQuality most quality made units paid from offers'],
       [v.me.quickStart, 'welcomeLeft finishNow sourceNow'],
@@ -592,7 +596,7 @@ describe('the shape of a view', () => {
       [books.statements!, 'month quarter year'],
       [books.statements!.month!, 'current prior yearAgo'],
       [month, 'fromTick toTick income balance cashFlow'],
-      [month.income, 'revenue cogs grossProfit wages maintenance sga freight rent depreciation ebit interest propertyTax disposal bondIncome pretax incomeTax netIncome'],
+      [month.income, 'revenue cogs grossProfit wages maintenance sga freight rent depreciation execPay hiring severance ebit interest propertyTax disposal bondIncome pretax incomeTax netIncome'],
       [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan absenceLoan totalLiabilities paidIn retained equity'],
       [month.cashFlow, 'operating investing financing net'],
       [big.freight, 'index publicPrice lastWeek routes lanes'],

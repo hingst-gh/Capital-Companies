@@ -184,7 +184,7 @@ export const keepsControl = (founder: number, shares: number): boolean => founde
 /** What a founder is told before a sale or an issue that leaves them with half or less, or null while they keep control. */
 function controlWarning(founder: number, shares: number): string | null {
   return keepsControl(founder, shares) ? null
-    : `You would hold ${((100 * founder) / shares).toFixed(1)}% of the company. Anyone who then buys more than half takes the whole company over: they have to buy you out at the market price plus ${Math.round(F.controlPremium * 100)}%, and you start again with a new one.`;
+    : `You would hold ${((100 * founder) / shares).toFixed(1)}% of the company. Anyone who then buys more than half takes the whole company over: they have to buy you out at the market price plus a premium, and you start again with a new one.`;
 }
 /** Average price of the last `F.buybackAverageWeeks` weeks, or 0 with no history. */
 export function averageMid(x: Listing): number {

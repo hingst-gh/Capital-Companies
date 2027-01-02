@@ -27,6 +27,7 @@ import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quic
 import { Freight } from './Freight.tsx';
 import { Rivals } from './Rivals.tsx';
 import { StockTargets, toTargets } from './Targets.tsx';
+import { Team } from './Team.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
@@ -369,7 +370,7 @@ function siteTag(s: GameState, f: Facility): { text: string; tone: string } | nu
   return null;
 }
 function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes whenever the game does. */ rev: number; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void }) {
-  const tabs = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'];
+  const tabs = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK', 'TEAM'];
   // Empty land the player chose to build on, handed to the build sheet.
   const [onPlot, setOnPlot] = useState<Plot | null>(null);
   const [sourcing, setSourcing] = useState(false), [pricing, setPricing] = useState<ProductId | null>(null);
@@ -424,6 +425,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
         {cur === 'BUILD' && <Build key={onPlot?.id ?? 'any'} s={s} act={act} ui={ui} setUi={setUi} start={onPlot} done={() => { setOnPlot(null); setUi({ ops: 'SITES' }); }} />}
         {cur === 'PRICES' && <Prices s={s} act={act} />}
         {cur === 'STOCK' && <Stock s={s} act={act} />}
+        {cur === 'TEAM' && <Team s={s} act={act} />}
       </div>}
       {sourcing && cur === 'SITES' && <SourceWindow s={s} act={act} rev={rev} setPrice={setPricing} onClose={() => (pricing ? setPricing(null) : setSourcing(false))} />}
       {pricing && <Sheet title={`${RECIPES[pricing].name} · selling`} onClose={() => setPricing(null)}><div className="rows"><AskStepper s={s} id={pricing} act={act} /></div><div className="lbl" style={{ paddingTop: 8 }}>The price publishes next week.</div></Sheet>}

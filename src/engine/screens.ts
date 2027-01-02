@@ -315,6 +315,10 @@ export interface TakeoverTerms extends Funds {
   path: TakeoverPath;
   /** What a share of each company counts for, and the bill in cash, which has the premium on top of `price`: the other founder's part of it, and everyone else's (0 where they get shares). */
   price: number; buyerPrice: number; bill: number; premium: number; toFounder: number; toOthers: number;
+  /** The premium as a part of the price: the finance chiefs of both companies move it. */
+  premiumRate: number;
+  /** What the other company pays its executives as they leave, out of its own cash before that comes over. `severanceOwed` is the part its cash does not cover, which comes over as debt. */
+  severance: number; severanceOwed: number;
   /** Where shares are exchanged: how many new ones of the founder's company the founder gets, and how many everyone else gets. */
   newForYou: number; newForOthers: number;
   /** What the founder paid for all their shares of it counts as money put into their company, and the entry tax on that, from their own cash on top of the order. `total` is all of it: the order, this tax and the company's bill. */
@@ -379,7 +383,7 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   const d = plan?.deal;
   if (!plan || !d) return out;
   out.takeover = {
-    ...fundsOf(plan), path: d.toOthers === undefined ? 'shares' : 'cash', price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium, toFounder: d.toFounder, toOthers: d.toOthers ?? 0,
+    ...fundsOf(plan), path: d.toOthers === undefined ? 'shares' : 'cash', price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium, premiumRate: d.premiumRate ?? F.controlPremium, severance: d.severance ?? 0, severanceOwed: d.severanceOwed ?? 0, toFounder: d.toFounder, toOthers: d.toOthers ?? 0,
     newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others + (d.newShares.gov ?? 0), counted: plan.counted, entryTax: plan.entryTax, total: plan.total, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
     buildings: plan.buildings, cashGained: d.cashGained, debtsAssumed: d.assumed,
     loadBefore: plan.loadBefore, loadAfter: plan.loadAfter, workBefore: laborValueAt(plan.loadBefore), workAfter: plan.workAfter, overheadAfter: plan.overheadAfter,
@@ -423,7 +427,7 @@ export interface IndustryRow {
   status: string;
 }
 export interface SkillsView {
-  load: number; cap: number; ratio: number;
+  load: number; cap: number; ratio: number; /** The cap without the company's executives: what the founder learns goes by the load against this one. */ ownCap: number;
   /** Part of the full learning rate earned at this load, and the load from which it is full. */
   learning: number; fullAt: number;
   /** Weeks this run at `heldAt` of the cap or more, and the weeks a reset bonus needs: 0 when it needs none. */
@@ -464,7 +468,7 @@ export function skillsView(s: GameState): SkillsView {
     return { domain, name: INDUSTRY_NAMES[domain], level, skill: skillAt(level), relief: relief[domain] ?? 0, courses, held, status };
   }).sort((a, b) => b.level - a.level); // equal levels keep the fixed order
   return {
-    load: c.total, cap: c.cap, ratio: c.ratio, learning: c.total > 0 ? strainAt(c.ratio) : 0, fullAt: K.strainFullAt,
+    load: c.total, cap: c.cap, ratio: c.ratio, ownCap: c.ownCap, learning: c.total > 0 ? strainAt(c.ownRatio) : 0, fullAt: K.strainFullAt,
     weeksHeld: fo.run.weeksAtCap, weeksNeeded: K.resetGateWeeks, heldAt: K.resetGateRatio, bonusNow: resetPreview(withFounder(s)).points, startLevel: K.skillStart,
     spans: SPANS.map((id) => ({ id, name: SPAN_NAMES[id], level: fo.skills[id], growth: fo.skills[id] - fo.run.startSkills[id], speed: fo.speed[id], load: c.parts[id], loadShare: ratio(c.parts[id], c.total), rest: restOf(fo, id) })),
     study, industries,

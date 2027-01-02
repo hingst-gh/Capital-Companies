@@ -10,6 +10,7 @@ import { RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { seat } from './executives.fixture.ts';
 import { threePeople } from './manyPeople.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -22,8 +23,6 @@ function company(ids: ProductId[] = ['F18', 'F18', 'M17', 'M13'], cash = 50_000_
   E.advance(s, 4);
   return s;
 }
-/** Puts a seat at a level at once, past the fee and the daily limit, with its effects in force. */
-export function seat(s: GameState, role: ExecRole, level: number): void { (s.execs ??= {})[role] = { level, raisedAt: -EXEC.raiseEvery, inForce: level }; }
 
 describe('raising and lowering a seat', () => {
   it('takes the fee out of cash as a cost of the year, and balances', () => {
@@ -85,6 +84,18 @@ describe('raising and lowering a seat', () => {
     expect(E.setExecLevel(s, 'CHRO', 5)).toBeNull();
     expect([cash - s.ledger.cash, s.ledger.severance]).toEqual([gone, gone]);
     expect(s.execs!.CHRO).toMatchObject({ level: 5, inForce: 5 });
+    sound(s);
+  });
+
+  it('can be lowered without the cash for it, so that a company in trouble can cut its pay', () => {
+    const s = company(), l = s.ledger;
+    seat(s, 'CFO', 9);
+    E.post(l, { sga: l.cash - 1_000_00, cash: 1_000_00 - l.cash }, s.cf, 'operating');
+    const owed = E.severanceFor(s, 'CFO', 8);
+    expect(owed).toBeGreaterThan(1_000_00);
+    expect(E.setExecLevel(s, 'CFO', 8)).toBeNull();
+    expect([l.cash, -l.overdraft, l.revolver]).toEqual([0, owed - 1_000_00, 0]);
+    expect(E.setExecLevel(s, 'CHRO', 1)).toMatch(/short$/); // a fee still has to be there
     sound(s);
   });
 });
@@ -349,10 +360,14 @@ describe('when the company ends', () => {
   it('a reset pays severance after the debts and before the exit tax, and every seat is a clerk\'s again', () => {
     const s = company(), t = company();
     for (const role of EXEC_ROLES) seat(s, role, 9);
+    for (const c of [s, t]) c.tax.ytdPretax += 20_000_000_00;
     const owed = E.severanceOwed(s), a = E.resetPreview(s), b = E.resetPreview(t);
     expect(owed).toBe(EXEC.severanceWeeks * 6 * E.execPayAt(9, E.wageBill(s)));
     expect([a.severance, b.severance]).toEqual([owed, 0]);
-    expect(a.proceeds).toBe(b.proceeds - owed);
+    // It is a cost of the year, so the income tax is lower by its share.
+    const saved = b.debts - a.debts;
+    expect(Math.abs(saved - owed * K.corpTaxRate)).toBeLessThanOrEqual(1);
+    expect(a.proceeds).toBe(b.proceeds - owed + saved);
     expect(a.tax).toBeLessThan(b.tax);
     const cash = s.personal.cash;
     expect(E.resetCompany(s, { injection: 0 })).toBeNull();
@@ -453,12 +468,12 @@ describe('saves', () => {
 });
 
 describe('a new founder\'s first week', () => {
-  /** The ordinary start, with these buildings on the first day and the CPO raised as soon as a day and the cash allow, for six real weeks. */
-  function play(ids: ProductId[], raise: boolean): { load: number[]; worth: number } {
+  /** The ordinary start, with these buildings on the first day and these seats raised as soon as a day and the cash allow, for six real weeks. */
+  function play(ids: ProductId[], raise: ExecRole[]): { load: number[]; worth: number } {
     const s = E.newGame(1, { stockBySales: true }), load: number[] = [];
     for (const id of ids) expect(E.build(s, id, undefined, E.wholeLine(s))).toBeNull();
     for (let t = 0; t < 6 * 7 * 4; t++) {
-      if (raise && E.nextRaise(s, 'CPO') <= s.tick) E.setExecLevel(s, 'CPO', E.execLevel(s, 'CPO') + 1);
+      for (const role of raise) if (E.nextRaise(s, role) <= s.tick) E.setExecLevel(s, role, E.execLevel(s, role) + 1);
       for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, E.normalMachines(f.recipe, f.level));
       if (s.ledger.taxesDuePriorYear < 0 && s.tax.graceTicksLeft <= 2) E.payTaxes(s, E.wholeLine(s));
       E.advanceTick(s);
@@ -466,10 +481,13 @@ describe('a new founder\'s first week', () => {
     }
     return { load, worth: E.founderNetWorth(s) };
   }
-  it('holds no comfortable full chain, however fast the procurement chief is raised', () => {
-    const chain = play(['F4', 'F12', 'F18'], true), two = play(['F12', 'F18'], false);
-    // From when the crews are in to the end of day 7.
-    for (const ratio of chain.load.slice(K.buildTicks, 28)) expect(ratio).toBeGreaterThan(1);
-    expect(chain.worth).toBeLessThan(0.9 * two.worth);
-  }, 60_000);
+  // A chain of three steps is over the cap from its first day. Raising one chief does not change that in the first week. All three together do from about the
+  // fifth day, but their fees and pay then cost the founder about half of what the company would be worth without them.
+  it('holds no comfortable full chain with the procurement chief alone, and a dear one with all three', () => {
+    const two = play(['F12', 'F18'], []), one = play(['F4', 'F12', 'F18'], ['CPO']), three = play(['F4', 'F12', 'F18'], ['CPO', 'COO', 'CHRO']), least = (x: { load: number[] }, days: number): number => Math.min(...x.load.slice(K.buildTicks, days * 4));
+    expect(least(one, 7)).toBeGreaterThan(1);
+    expect(least(three, 4)).toBeGreaterThan(1);
+    expect(one.worth).toBeLessThan(0.9 * two.worth);
+    expect(three.worth).toBeLessThan(0.7 * two.worth);
+  }, 90_000);
 });

@@ -168,13 +168,13 @@ Both have the same five main tabs:
 
 ## 7. Products and recipes
 
-There are **96 products in seven industries** ([src/data/recipes.ts](../src/data/recipes.ts)):
+There are **97 products in seven industries** ([src/data/recipes.ts](../src/data/recipes.ts)):
 
 | Industry | Products | Examples |
 | :--- | ---: | :--- |
 | Energy and Utilities | 6 | Crude oil, natural gas, grid power, water, refined fuel |
 | Food, Beverage and Hospitality | 19 | Crops, livestock, packaged food, cafés and restaurants |
-| Manufacturing and Logistics | 32 | Ores, steel, chemicals, appliances, cars, trucks, machinery, freight |
+| Manufacturing and Logistics | 33 | Ores, steel, chemicals, rubber, tires, appliances, cars, trucks, machinery, freight |
 | Tech and Software | 16 | Silica, chips, displays, phones, software; research, which is not a good (see Research below) |
 | Real Estate and Construction | 11 | Limestone, timber, cement, lumber, building services |
 | Media, Creative and Retail | 7 | Advertising, media, five store formats |
@@ -183,6 +183,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - Products sit in five tiers: utilities and logistics, raw materials and crops, intermediates, finished goods and equipment, services and retail.
 - **Changed:** the original planned about 82 products in six industries. Financial Services became the seventh.
 - **Added:** five of the products exist mainly for government buying: city buses, aircraft, rail cars and locomotives, satellites, and medical equipment.
+- **Added:** synthetic rubber and tires are two products (Drenin, 2027-01-02); the original had them as one. Tires are made from rubber and steel, and clothing uses rubber.
 - Households buy 19 of the products. The rest are bought by companies or the government.
 - **Changed:** the bank, the property trust and the fund sponsor are ordinary service businesses. They use inputs and Employees and sell their service. They take no deposits, make no loans, hold no property pool and run no funds.
 
@@ -510,7 +511,7 @@ More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools
 | Start of the game | Choose a founder type, use vouchers, perhaps begin as an employee | Everyone founds the same kind of company with the same money |
 | First session | Vouchers give instant work | Finish Now and Source Now are free for the first 12 ticks |
 | Company forms | Four tiers, from garage to bank or property trust | One kind of company, private until it goes public |
-| Product count | About 82 in six industries | 96 in seven industries |
+| Product count | About 82 in six industries | 97 in seven industries |
 | Access to recipes | Learned one by one or through degrees | All open from the first day; courses raise skill |
 | Banks, property trusts, funds | Special institutions with their own rules | Ordinary service businesses |
 | Research labs | Discover blueprints that can be sold | Raise the company's own research on a product, a part of its quality |

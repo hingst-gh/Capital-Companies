@@ -280,7 +280,7 @@ describe('a save from when goods did not age', () => {
     const read = (): GameState => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v19-research.json.gz', import.meta.url))).toString()) as GameState;
     const was = read(), s = E.upgradeSave(read());
     expect([was.ahead!.length > 0, Object.keys(was.research!), was.schema]).toEqual([true, [GOOD], 19]);
-    [was, ...was.rivals!].forEach((c, i) => { const now = [s, ...s.rivals!][i]; expect([now.inv, now.wip, now.ahead]).toEqual([c.inv, c.wip, c.ahead]); });
+    [was, ...was.rivals!].forEach((c, i) => { const now = [s, ...s.rivals!][i]; const { M33: rubber, ...inv } = now.inv; expect([inv, now.wip, now.ahead]).toEqual([c.inv, c.wip, c.ahead]); if (rubber) expect(now.ai).toBeTruthy(); }); // rubber is new with the plants that make it
     ok(E.setAskPrice(s, GOOD, 9_999_00)); E.advance(s, 3); E.assertSound(s); graded(s);
     const h = s.inv[GOOD]!;
     expect([h.rp! > 0, h.rp! < 100]).toEqual([true, true]); // some old, some new

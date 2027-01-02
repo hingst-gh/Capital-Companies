@@ -1,5 +1,5 @@
 /**
- * Operating Capital (v1.3) — Complete 96-Item Product, Retail & Financial Service Matrix
+ * Operating Capital (v1.3) — Complete 97-Item Product, Retail & Financial Service Matrix
  *
  * Pure zero-DOM declarative data catalog for `/src/engine`.
  * All prices are stored in integer cents (100 = $1.00) to preserve strict accounting invariants.
@@ -37,11 +37,11 @@ export type ProductId =
   // Domain 2: Food, Beverage & Hospitality (19)
   | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8' | 'F9'
   | 'F10' | 'F11' | 'F12' | 'F13' | 'F14' | 'F15' | 'F16' | 'F17' | 'F18' | 'F19'
-  // Domain 3: Manufacturing & Logistics (32)
+  // Domain 3: Manufacturing & Logistics (33)
   | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8' | 'M9' | 'M10'
   | 'M11' | 'M12' | 'M13' | 'M14' | 'M15' | 'M16' | 'M17' | 'M18' | 'M19' | 'M20'
   | 'M21' | 'M22' | 'M23' | 'M24' | 'M25' | 'M26' | 'M27' | 'M28' | 'M29'
-  | 'M30' | 'M31' | 'M32'
+  | 'M30' | 'M31' | 'M32' | 'M33'
   // Domain 4: Tech & Software (16)
   | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7'
   | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T14'
@@ -978,10 +978,10 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
 
   M7: {
     id: 'M7',
-    name: 'Synthetic Rubber & Tires',
+    name: 'Tires',
     domain: 'MANUFACTURING_LOGISTICS',
     tier: 'TIER_C_INTERMEDIATE',
-    facilityName: 'Rubber & Tire Plant',
+    facilityName: 'Tire Plant',
     unitLabel: 'set',
     batchOutputUnits: 1,
     qualityModel: 'STANDARD_PROCESSING',
@@ -994,10 +994,9 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     referenceUnitPriceCents: 92_000,
     maintenanceOemId: 'M26',
     inputs: [
-      { productId: 'E1', quantity: 1.2 },
-      { productId: 'M6', quantity: 1.0 },
+      { productId: 'M33', quantity: 0.6 },
       { productId: 'M4', quantity: 0.5 },
-      { productId: 'E3', quantity: 2.5 },
+      { productId: 'E3', quantity: 1.5 },
     ],
     qualityWeights: { input: 0.45, machinery: 0.35, labor: 0.20 },
   },
@@ -1282,7 +1281,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     maintenanceOemId: 'M26',
     inputs: [
       { productId: 'M12', quantity: 2.0 },
-      { productId: 'M7', quantity: 0.3 },
+      { productId: 'M33', quantity: 0.4 },
       { productId: 'M10', quantity: 0.5 },
       { productId: 'E3', quantity: 1.5 },
     ],
@@ -1673,6 +1672,30 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'E3', quantity: 90.0 },
     ],
     qualityWeights: { input: 0.30, machinery: 0.50, labor: 0.20 },
+  },
+  M33: {
+    id: 'M33',
+    name: 'Synthetic Rubber',
+    domain: 'MANUFACTURING_LOGISTICS',
+    tier: 'TIER_C_INTERMEDIATE',
+    facilityName: 'Synthetic Rubber Plant',
+    unitLabel: 'ton',
+    batchOutputUnits: 1,
+    qualityModel: 'STANDARD_PROCESSING',
+    storable: true,
+    freightWeightPer100: 10,
+    isStarterRoot: false,
+    garageEligible: false,
+    baseStudyTicks: 18,
+    baseFacilityCapexCents: 38_000_000,
+    referenceUnitPriceCents: 67_000,
+    maintenanceOemId: 'M26',
+    inputs: [
+      { productId: 'E1', quantity: 1.5 },
+      { productId: 'M6', quantity: 1.0 },
+      { productId: 'E3', quantity: 2.0 },
+    ],
+    qualityWeights: { input: 0.45, machinery: 0.35, labor: 0.20 },
   },
 
   // ============================================================================
@@ -2748,7 +2771,7 @@ export interface RecipeAdjacency {
 }
 
 /**
- * Computes the complete bidirectional N-1 / N+1 relational graph across all 96 items,
+ * Computes the complete bidirectional N-1 / N+1 relational graph across all 97 items,
  * including substitute inputs and retail merchandising links.
  */
 export function buildAdjacencyGraph(): Record<ProductId, RecipeAdjacency> {
@@ -2874,14 +2897,14 @@ export function calculateProcessStudyCostCents(
 }
 
 /**
- * Validates at boot/test time that all 96 items have normalized quality weights summing to 1.00
+ * Validates at boot/test time that all 97 items have normalized quality weights summing to 1.00
  * (except E3 Grid Power, which is pure qualityless capacity).
  */
 export function validateRecipeCatalog(): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
-  if (ALL_PRODUCT_IDS.length !== 96) {
-    errors.push(`Expected 96 recipes, found ${ALL_PRODUCT_IDS.length}`);
+  if (ALL_PRODUCT_IDS.length !== 97) {
+    errors.push(`Expected 97 recipes, found ${ALL_PRODUCT_IDS.length}`);
   }
 
   for (const recipe of Object.values(RECIPES)) {

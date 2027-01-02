@@ -29,7 +29,7 @@ These are choices for later. None of them has been carried out.
   For a test, the image has the page in it and the server gives it out at its own address with `SERVE_GAME=1` (`docs/cloud-setup.md`, "Testing at the server's own address").
 - **Keeping the copies from before each week.** The tick job writes them to `SNAPSHOT_DIR`, and a container forgets its files when it ends. Mount a bucket
   there, or rely on the database's own backups and `copy save` (`docs/operator-tools.md`).
-- **Alerts and connecting the domain.** They are set up at the host, and nothing in this repository does it. Daily database backups and a budget alert come with `scripts/cloud/create-test-stack.sh`, which the owner ran on 2027-01-01.
+- **Alerts and connecting the domain.** They are set up at the host, and nothing in this repository does it. The clicks for the alert on a failed week are in `docs/cloud-setup.md`. Daily database backups and a budget alert come with `scripts/cloud/create-test-stack.sh`, which the owner ran on 2027-01-01.
 
 ## The image
 
@@ -186,10 +186,16 @@ The program takes these options:
 | Outcome | Exit code | What the host is to do |
 | --- | --- | --- |
 | Published, not due, or another run has done it | 0 | Nothing |
-| Held: the engine cannot resolve the week | 0 | Nothing. Trying again at once would end the same. Last week stands, orders keep coming in, and the next run tries again |
+| Held: the engine cannot resolve the week | 20 | Shows a failed run. Its retries end the same and do no harm. Last week stands, orders keep coming in, and the next scheduled run tries again |
 | Anything else, such as no database or a crash | 1 | Tries again, up to 3 times. The week is one transaction, so a failed run leaves nothing behind |
 
-**Because a held week ends with 0, make an alert** on the log text `is HELD`, and one on failed runs of the job.
+**A held week is a failed run**, also when the week was held before the run started, until a run publishes it. The game stands still meanwhile, so have yourself told by email:
+"Being told when a week fails" in `docs/cloud-setup.md`. The job says `Week <n> is HELD` and the reason on one line of stderr. What to do then is in "When a week is held" in `docs/operator-tools.md`.
+
+A retry of a held week works the week out again from last week's world. It leaves the world, the orders and the copies as they were, and only counts the try and notes its time (`attempts` and
+`started_at` in `game.ticks`). If the database cannot be reached, the log begins with `The database cannot be reached:` and the reason, before the technical details.
+
+A deployment with **Make the world** ticked runs this job too, so it stops there when a week is held and stays held. Without the tick it goes through, which is how a mended version gets in.
 
 Two jobs at once are harmless: one resolves the week, the other waits for the world's lock and finds it done (`tests/tickjob.test.ts`).
 

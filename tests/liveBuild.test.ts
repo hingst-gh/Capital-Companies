@@ -391,3 +391,17 @@ describe('starting over', () => {
     expect(steps[3][0]).toBe('You start as a new founder'); expect(P.wipeSteps({ ...p, wait: 1 })[3][0]).toBe('You start as a new founder, once it is possible');
   });
 });
+
+describe('a building without machines', () => {
+  it('is served as waiting for machines, and no longer once it holds one', async () => {
+    const E = await import('../src/engine/index.ts'), { playerView } = await import('../src/server/views/index.ts');
+    const s = E.newGame(7, { rivals: false });
+    expect(E.build(s, 'M4', 0)).toBeNull();
+    const f = s.facilities.find((x) => x.recipe === 'M4')!, seen = () => playerView(s).me.facilities.find((x) => x.id === f.id)!;
+    expect(f.machines?.some((m) => m.n > 0)).toBeFalsy();
+    expect(seen()).toMatchObject({ waitsForMachines: true, staffPct: 0 });
+    f.machines = [{ ...(f.machines?.[0] ?? {}), n: 1 } as never];
+    expect(seen().waitsForMachines).toBe(false);
+    expect(seen().staffPct).toBeGreaterThan(0);
+  });
+});

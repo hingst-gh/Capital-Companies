@@ -8,7 +8,7 @@ the record, in the order the work was written down.
 Checked against the code on 2027-01-01.
 
 **Built**
-- The engine (`src/engine`): one world with several cities, 96 products (the designer's 91 and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
+- The engine (`src/engine`): one world with several cities, 97 products (the designer's 91, synthetic rubber on its own, and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
 - What a player can do in a company: build, staff, equip, expand and upgrade buildings; change what a building makes, inside its building type; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
@@ -794,6 +794,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Hosting (`Dockerfile`, `docs/deploy.md`)
 - [x] One image for the server, the tick job, the migrations and the operator, tried with Docker on one machine (`tests/deploy.test.ts`)
 - [x] `GET /health` and `GET /ready`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
+- [x] A held week ends the tick job with exit code 20, so that the host shows a failed run; a retry of it changes nothing but the count and time of its tries (`tests/tickjob.test.ts`)
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
 - [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
@@ -803,6 +804,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
 - [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
 - [ ] The owner runs the scripts and approves the first deployment
+- [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails
 - [ ] Put it in the cloud
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)
@@ -836,6 +838,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Machines on the market (`src/engine/usedMachines.ts`, `tests/usedMachines.test.ts`): `listMachines` offers a building's most worn machines to every player's buildings at the market price for their quality, `unlistMachines` takes them back into any building of ours with room, `sellListedNow` and `sellMachine` with a count sell at 30% less at once; a COO note offers that after 13 weeks; window "Sell machines" and block "Listed machines" in both apps, with their help
 - [x] Upgrade "Dedicated line" (`dedicatedLine` in `src/data/features.ts`): 5% fewer work hours for a share of the shell that depends on the building type (`costShareOf`: crop farm 5%; store, food service, warehouse and office 18%; the rest 8%), and no change to another specialization until the works to take it out are over; not for mines and wells, one-specialization types or computer-run companies. Payback before tax 3.9 to 5.0 years in every building type
 - [x] Specializations of several products (`GROUPS` in `src/data/shells.ts`, Drenin's grouping of 2027-01-02): 26 groups, which can span building types. A free change needs the same specialization and the same building type. Shown in the window "Change product", on the build window (`SpecializationNote`) and in the help; `specializationOf` is the one place to ask
+- [x] Synthetic rubber (M33) and tires (M7) as two products; save 23 gives older games computer-run rubber plants with stock and turns clothing makers' tires into rubber (`upgradeRubber`, `tests/rubber.test.ts`)
 - [ ] An upgrade of a lab for products of one field: take one specialization as the field
 
 ## Research (`src/engine/research.ts`, `tests/research.test.ts`)

@@ -313,7 +313,7 @@ const job = (DATABASE_URL: string, ...args: string[]): Promise<[number | null, s
   p.on('close', (code) => done([code, said]));
 });
 describe('the exit code', () => {
-  it('is 0 when there is nothing to do over, a held week too, and 1 for a fault that may pass', async () => {
+  it('is 0 when there is nothing to do over, 20 for a held week, and 1 for a fault that may pass', async () => {
     const url = `pglite:${join(dir, 'world')}`;
     expect(await job(url, '--new', '--now')).toEqual([0, expect.stringMatching(/Week 1 published/)]);
     const at = await openDb(url);
@@ -323,11 +323,45 @@ describe('the exit code', () => {
     const db2 = await openDb(url), broken = await loadWorld(db2, 1);
     broken.state.personal.cash += 0.5;
     await saveWorld(db2, broken.state, broken.saved);
+    // With an order that waits, and a player so long away that the week would freeze the company
+    const order = await submitOrder(db2, { worldId: 1, founderId: 'f1', companyId: you, clientId: randomUUID(), type: 'renameCompany', args: { name: 'Patient' } });
+    expect(order).toMatchObject({ ok: true, order: { forTick: 2 } });
+    await db2.query(`insert into game.accounts (id, world_id, founder_id, last_seen_tick) values ($1, 1, 'f1', -100)`, [randomUUID()]);
     await db2.close();
-    expect(await job(url, '--now')).toEqual([0, expect.stringMatching(/^Week 2 is HELD/)]);
-    expect((await job('postgres://nobody@127.0.0.1:1/none'))[0]).toBe(1);
+    // One line, by which an alert finds it and a person knows what to do
+    const HELD = [20, expect.stringMatching(/^Week 2 is HELD, last week stands: .*personal\.cash.* run this job again \(npm run tick\).*docs\/operator-tools\.md\n$/)];
+    expect(await job(url, '--now')).toEqual(HELD);
+
+    // The host starts it again up to three times, with and without `--new`. All it leaves is the count of its tries and the time of the last.
+    const everything = async (): Promise<{ all: Record<string, unknown>; attempts: unknown }> => {
+      const at = await openDb(url), all: Record<string, unknown> = {};
+      for (const { name } of await at.query<{ name: string }>(`select schemaname || '."' || tablename || '"' as name from pg_tables where schemaname in ('game', 'auth', 'public') order by 1`)) {
+        all[name] = (await at.query<{ row: string }>(`select (to_jsonb(t) ${name === 'game."ticks"' ? "- 'attempts' - 'started_at'" : ''})::text as row from ${name} t order by 1`)).map((r) => r.row);
+      }
+      const [{ attempts }] = await at.query('select attempts from game.ticks where number = 2');
+      await at.close();
+      return { all, attempts };
+    };
+    const before = await everything();
+    expect(Object.keys(before.all)).toEqual(expect.arrayContaining(['game."companies"', 'game."orders"', 'game."ticks"', 'game."worlds"']));
+    for (const args of [[], [], ['--new']]) {
+      const from = Date.now();
+      expect(await job(url, ...args)).toEqual(HELD); // also when its times are still hours ahead: a week that is held waits for nothing
+      expect(Date.now() - from).toBeLessThan(30_000);
+    }
+    expect(await everything()).toEqual({ all: before.all, attempts: Number(before.attempts) + 3 });
+    expect(await job(url, '--watch', '1')).toEqual(HELD);
+
+    const db3 = await openDb(url), mended = await loadWorld(db3, 1);
+    mended.state.personal.cash -= 0.5;
+    await saveWorld(db3, mended.state, mended.saved);
+    await db3.close();
+    expect(await job(url, '--now')).toEqual([0, expect.stringMatching(/^Week 2 published[^]*Companies frozen: /)]);
+
+    // A plain line first, then the error with its stack
+    expect(await job('postgres://nobody@127.0.0.1:1/none')).toEqual([1, expect.stringMatching(/^The database cannot be reached: connect ECONNREFUSED 127\.0\.0\.1:1\n[^]*\n +at /)]);
     expect((await job(url, '--world', '7'))[0]).toBe(1);
-  }, 120_000);
+  }, 240_000);
 });
 
 /** Two connections at once. Against a real server: TEST_DATABASE_URL=... npx vitest run tests/tickjob.test.ts. It must be a database for tests; the world is removed again. */

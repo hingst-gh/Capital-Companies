@@ -66,6 +66,12 @@ export const DEFAULT_RULES = {
   transferFloor: 50_000_00,
   tradeGap: 0.25,
   tradeMin: 3,
+  /**
+   * A royalty on research has no going price, so it is judged as a part of the product's reference price: above `royaltyShare`
+   * for at least `royaltyWeeks` weeks between the same two players, what was paid above that part counts as moved.
+   */
+  royaltyShare: 0.3,
+  royaltyWeeks: 3,
   /** A sale to the investors and a purchase from them count as one handover when both are this far off the going price, the same way, at most this many ticks apart. */
   handoverGap: 0.05,
   handoverWindow: 4,

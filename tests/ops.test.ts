@@ -249,6 +249,19 @@ describe('exploit detectors: each fires on a planted case and not just under it'
       [loan('a', 'co-b', 25_000_00, { tick: 45, couponBp: 100 }), reset('a', 50), grant('a', 50)], // a founder buys bonds from the investors, who get the money
     ]) expect(O.preResetTransfer(world(near), R)).toEqual([]);
   });
+  it('inflatedRoyalties: a royalty far above an ordinary part of the reference price, week after week, and what it adds before a reset', () => {
+    const royalty = (seller: string, buyer: string, price: number, units: number, tick: number): OpsEvent => ({ kind: 'royalty', tick, seller, buyer, product: 'M5', units, price, market: 100_00, quality: 2 });
+    const weeks = (price: number, units: number, n = 4, buyer = 'co-b') => withEvents(Array.from({ length: n }, (_, i) => royalty('co-a', buyer, price, units, 100 + i)));
+    // 90% of the reference price on 100 units a week for four weeks: 60 points above an ordinary 30%, so $24,000 moved.
+    expect(O.inflatedRoyalties(weeks(90_00, 100_000), { ...R, transferFloor: 20_000_00 })).toMatchObject([{ id: 'inflated-royalties', severity: 'look', who: ['co-a', 'co-b'], evidence: { weeks: 4, paid: 36_000_00, moved: 24_000_00, otherBuyersAtSuchRates: 0 } }]);
+    // An ordinary royalty, too few weeks, or too little money are left alone.
+    expect(O.inflatedRoyalties(weeks(25_00, 10_000_000), { ...R, transferFloor: 20_000_00 })).toEqual([]);
+    expect(O.inflatedRoyalties(weeks(90_00, 1_000_000, 2), { ...R, transferFloor: 20_000_00 })).toEqual([]);
+    expect(O.inflatedRoyalties(weeks(90_00, 10_000), { ...R, transferFloor: 20_000_00 })).toEqual([]);
+    // Another company paying as much shows in the evidence.
+    const two = [...weeks(90_00, 100_000), ...weeks(90_00, 100_000, 4, 'co-c')].sort((a, b) => a.tick - b.tick);
+    expect(O.inflatedRoyalties(two, { ...R, transferFloor: 20_000_00 })[0].evidence).toMatchObject({ otherBuyersAtSuchRates: 1 });
+  });
   it('offMarketTrades', () => {
     const three = (price: number, units: number, buyer = 'co-b') => withEvents([1, 2, 3].map(() => trade('co-a', buyer, price, units)));
     expect(O.offMarketTrades(three(150_00, 400_000), R)).toMatchObject([{ who: ['co-a', 'co-b'], evidence: { trades: 3, moved: 60_000_00, direction: 'to the seller' } }]);

@@ -10,6 +10,7 @@ would do without doing it, and a **seed** is the number a world's map is made fr
 - [Saved copies](#saved-copies) · [Reset all players](#reset-all-players) · [Reset the world](#reset-the-world)
 - [Who gains and who loses](#who-gains-and-who-loses) · [Rebalance in place](#rebalance-in-place) · [Economy-only reset](#economy-only-reset)
 - [Health and exploit report](#health-and-exploit-report)
+- [When a week is held](#when-a-week-is-held)
 - [What still forces a full reset](#what-still-forces-a-full-reset)
 
 ## Running them
@@ -298,6 +299,20 @@ Trades that are carried out at once, between two weeks, wait in `game.deals` unt
 compare), and money a founder puts into their own company.
 
 Players never see any of it. `reset world` and `copy restore` start the records anew, because the weeks that follow are another story.
+
+## When a week is held
+
+The engine could not resolve the week, even without the players' orders. The tick job says `Week <n> is HELD` with the reason, and ends with exit code 20. Every later run does the same until the week can be resolved. Last
+week's world stands and orders keep coming in, but no week passes.
+
+There is no operator command to release a held week, and none is needed: **every run of the tick job tries it again**, with the same orders.
+
+1. Read the reason in the line with `is HELD`, in the log of the job.
+2. Mend the cause. For a fault in the engine that is a new version: deploy it without **Make the world** ticked. For a world that is broken itself, go back to a copy with `copy restore` ([Saved copies](#saved-copies)).
+3. Let the next scheduled run take the week, or start the tick job by hand at once: `npm run tick`, in the container image `node src/server/tick/main.ts`, on Cloud Run with Execute on the page of the job. It ends with 0 and says
+   `Week <n> published`.
+
+Starting it before the cause is mended does no harm. It ends with 20 again.
 
 ## What still forces a full reset
 

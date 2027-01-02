@@ -28,7 +28,7 @@ These are choices for later. None of them has been carried out.
 - **Hosting the page.** `VITE_API=https://<server address> npm run build:live` makes the live app as one file, `dist-live/live.html`. Neither the image nor the server serves it, and where it will be hosted is not settled.
 - **Keeping the copies from before each week.** The tick job writes them to `SNAPSHOT_DIR`, and a container forgets its files when it ends. Mount a bucket
   there, or rely on the database's own backups and `copy save` (`docs/operator-tools.md`).
-- **Alerts and connecting the domain.** They are set up at the host, and nothing in this repository does it. Daily database backups and a budget alert come with `scripts/cloud/create-test-stack.sh`, which has not been run yet.
+- **Alerts and connecting the domain.** They are set up at the host, and nothing in this repository does it. Daily database backups and a budget alert come with `scripts/cloud/create-test-stack.sh`, which the owner ran on 2027-01-01.
 
 ## The image
 

@@ -815,7 +815,7 @@ export const OTHER: HelpPage[] = [
       why: 'Minus and plus change it, or tap the number and type. Nobody else sees it, and you can change it until the auction closes.' },
     { id: 'facts', title: 'What it would do', at: ['.wb .ln.b', '.wb > div:not(.set)'],
       what: 'How good your research is now and would be, when the auction closes, and the cash the company has today.',
-      why: 'There is nothing to tap. No money is held. When the auction closes the highest bid wins, if its company has the cash then, and the others pay nothing.' },
+      why: 'There is nothing to tap. No money is held. When the auction closes the highest bid wins, if its company has the cash then, and the others pay nothing. You may bid more than the cash of today: an amber line then says how much is missing.' },
     { id: 'off', title: 'WITHDRAW OUR BID', at: ['text:WITHDRAW OUR BID'],
       what: 'Takes your bid back.',
       why: 'Tap it if you no longer want the research. It is there only while you have a bid.' },

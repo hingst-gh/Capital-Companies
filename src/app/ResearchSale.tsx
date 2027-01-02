@@ -4,7 +4,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
-import { OwnForSale, ResearchForSale, SALE_WORDS } from '../research/parts.tsx';
+import { OwnForSale, ResearchForSale, SALE_WORDS, shortBid } from '../research/parts.tsx';
 import type { ForSale, OwnSale, SaleLot, SaleOffer, Writes } from '../research/parts.tsx';
 import { Ln, Stepper, To, Window, count, many, money, price, usd, usePay } from './kit.tsx';
 import type { Act } from './kit.tsx';
@@ -30,7 +30,7 @@ export function ResearchSales({ s, act, only, sells = true }: { s: GameState; ac
 }
 /** Why the engine would refuse an order, tried on a copy. */
 const refusal = (s: GameState, order: (c: GameState) => string | null): string | null => order(E.trialWorld(s));
-const Say = ({ children }: { children: string }) => <p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>{children}</p>;
+const Say = ({ tone = 'sub', children }: { tone?: string; children: string }) => <p className={tone} style={{ margin: '8px 0', fontSize: 12.5 }}>{children}</p>;
 function SellWindow({ s, act, x, onClose }: Base & { x: OwnSale }) {
   const [n, setN] = useState(Math.round((x.ask ?? x.worth ?? 0) / 100)), id = x.product as ProductId, give = doing(act, onClose), order = (c: GameState, cents: number | null) => E.offerResearch(c, id, cents);
   return (
@@ -52,13 +52,13 @@ function BuyWindow({ s, act, x, onClose }: Base & { x: SaleOffer }) {
     </Window>
   );
 }
-function BidWindow({ s, act, x, onClose }: Base & { x: SaleLot }) {
-  const [n, setN] = useState(Math.ceil((x.bid ?? x.least ?? 0) / 100)), give = doing(act, onClose), order = (c: GameState, cents: number | null) => E.bidResearch(c, x.id, cents);
+export function BidWindow({ s, act, x, onClose }: Base & { x: SaleLot }) {
+  const [n, setN] = useState(Math.ceil((x.bid ?? x.least ?? 0) / 100)), give = doing(act, onClose), order = (c: GameState, cents: number | null) => E.bidResearch(c, x.id, cents), short = shortBid(n * 100, s.ledger.cash, usd);
   return (
     <Window title="Bid for research" cue={x.name} onClose={onClose} confirm={{ label: `BID ${usd(n * 100)}`, refusal: refusal(s, (c) => order(c, n * 100)), run: () => give(order(s, n * 100)) }}>
       <Stepper label="Our bid" note={`the lowest is ${usd(x.least ?? 0)}`} value={n} set={setN} step={STEP} width={112} show={dollars} />
       <Ours s={s} x={x} /><Ln label="The auction closes in">{many(x.weeksLeft ?? 0, 'week')}</Ln><Ln kind="b" label="We pay, if we win">{usd(n * 100)}</Ln><Ln label="Company cash today">{usd(s.ledger.cash)}</Ln>
-      <Say>{SALE_WORDS.bid}</Say><Say>{SALE_WORDS.buy}</Say>
+      {short !== null && <Say tone="amber">{short}</Say>}<Say>{SALE_WORDS.bid}</Say><Say>{SALE_WORDS.buy}</Say>
       {x.bid !== null && <button className="btn" onClick={() => give(order(s, null))}>WITHDRAW OUR BID</button>}
     </Window>
   );

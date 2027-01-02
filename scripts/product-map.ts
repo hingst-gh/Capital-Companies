@@ -244,7 +244,7 @@ const splits = SPLITS.map((x) => ({ product: byName(x.product), variants: x.vari
 const data = {
   seed: SEED,
   counts: {
-    products: products.length, types: tree.length, specializations: tree.reduce((a, t) => a + t.specializations.length, 0),
+    products: products.length, types: tree.length, specializations: new Set(tree.flatMap((t) => t.specializations.map((x) => x.specialization))).size,
     ingredientEdges: edges.filter((e) => e.kind === 'ingredient').length, stockEdges: edges.filter((e) => e.kind === 'stocks').length,
   },
   start: ALL_PRODUCT_IDS.find((id) => nameOf(id) === 'Economy Cars') ?? [...products].sort((a, b) => b.upstream - a.upstream)[0].id,

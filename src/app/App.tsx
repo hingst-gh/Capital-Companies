@@ -35,7 +35,7 @@ import { ChangeProduct } from './ChangeProduct.tsx';
 import { CompanyResearch, LabPart, LabPicker, MakerLicences, MakerResearch, workOf } from './Research.tsx';
 import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
-import { ListSearch, NothingFound, RetoolBanner, RetoolOff, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
+import { ListSearch, NothingFound, RetoolBanner, RetoolOff, SpecializationNote, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
 import { added } from '../research/parts.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
@@ -542,6 +542,7 @@ export function Build({ s, act, ui, setUi, start, find, done }: { s: GameState; 
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
           <p className="sub" data-help-page="window/build" style={{ margin: '0 0 8px' }}>{lab ? 'Researches one product at a time and makes nothing to sell. Research is one part of the quality of what we make. A normal crew works ' : <>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is </>}{(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
+          <SpecializationNote product={sel} makes={s.facilities.map((f) => f.recipe)} tree={E.productTree()} />
           {lab && <><div className="lbl">What it researches</div><div style={{ margin: '4px 0' }}><LabPicker s={s} value={studied} pick={study} none="Choose a product, now or later" /></div>
             <p className="sub" style={{ margin: '0 0 8px' }}>{studied ? 'It starts on this as soon as it is open.' : 'Without a product the lab stands idle once it is open.'} The product can be changed for free at any time.</p></>}
           <div className="lbl">Where to build · tap a city</div>

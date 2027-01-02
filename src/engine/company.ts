@@ -425,6 +425,44 @@ export function furtherStepLoad(steps: number): number {
   const n = Math.max(0, steps - 2);
   return (K.cuFurtherStepRise * n * (n + 1)) / 2;
 }
+/**
+ * What running several things weighs, before the steps of a chain: a further product a little, a further specialization more, a further
+ * building type a lot.
+ * - Specializations and building types are drawn as a web, joined where the company makes a product of the one in the other. Every separate piece
+ *   after the first is something wholly new and weighs like a building type. Inside a piece, a specialization in a type already run, or a type
+ *   inside a specialization already run, weighs like a specialization. Every product beyond that weighs like a product.
+ * - A type that works at two production steps counts once for each, so making your own parts is a step like any other.
+ * - Making a product and its own ingredient in one type and one specialization is a step up the chain too: it weighs like a second specialization.
+ */
+function rangeLoad(ids: readonly ProductId[]): number {
+  if (!ids.length) return 0;
+  const lines = new Set(ids.map((id) => buildingTypeOf(id) + '|' + RECIPES[id].tier)), specs = new Set(ids.map((id) => specializationOf(id).id)), types = new Set(ids.map(buildingTypeOf));
+  // Each specialization starts as a piece of its own, and each building type joins those it holds.
+  const piece = new Map([...specs].map((x) => [x, x]));
+  for (const t of types) {
+    const held = new Set(ids.filter((id) => buildingTypeOf(id) === t).map((id) => piece.get(specializationOf(id).id)!)), [into] = held;
+    for (const [x, at] of piece) if (held.has(at)) piece.set(x, into);
+  }
+  const pieces = new Set(piece.values()).size, within = specs.size + types.size - 2 * pieces;
+  return K.cuPerExtraBuildingType * (pieces - 1 + lines.size - types.size) + K.cuPerExtraSpecialization * within + K.cuPerExtraProduct * (ids.length - pieces - within)
+    + (K.cuPerExtraSpecialization - K.cuPerExtraProduct) * ownChainSteps(ids);
+}
+/** How many steps up a chain these products make inside one building type and one specialization: for each such pair the longest run of products that go into one another, less one. */
+export function ownChainSteps(ids: readonly ProductId[]): number {
+  const place = (id: ProductId): string => buildingTypeOf(id) + '|' + specializationOf(id).id, depth = new Map<ProductId, number>();
+  const steps = (id: ProductId): number => {
+    const known = depth.get(id);
+    if (known !== undefined) return known;
+    depth.set(id, 0);
+    const from = RECIPES[id].inputs.filter((x) => !x.optional && !x.isEquipmentWear && x.productId !== id && ids.includes(x.productId) && place(x.productId) === place(id));
+    const n = from.reduce((a, x) => Math.max(a, 1 + steps(x.productId)), 0);
+    depth.set(id, n);
+    return n;
+  };
+  const most = new Map<string, number>();
+  for (const id of ids) most.set(place(id), Math.max(most.get(place(id)) ?? 0, steps(id)));
+  return [...most.values()].reduce((a, n) => a + n, 0);
+}
 export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }, without?: Facility): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
   if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, ownCap: K.cuCap, ownRatio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
@@ -451,14 +489,8 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
     sites += ease * (K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * ((nth ? K.cuSiteRepeat : 1) + (n - 1) * K.cuSiteRepeat) /* capital-markets: a bought block counts every building in it */ + FEATURE_RULES.cuEach * (b.features ?? 0));
     labor += ease * K.cuPerFte * b.crew;
   }
-  // Running several things: a further product weighs a little, a further specialization more, a further building type a lot. A type
-  // that works at two production steps counts once for each, so making your own parts is a step like any other.
   // A lab is run like any other building, with its crew and its site, but it is no further thing to run: it leaves this part as it is.
-  const ids = [...count.keys()].filter((id) => !isLab(id));
-  const specs = new Set(ids.map((id) => specializationOf(id).id)), types = new Set(ids.map(buildingTypeOf));
-  const lines = new Set(ids.map((id) => buildingTypeOf(id) + '|' + RECIPES[id].tier));
-  const vertical = K.cuPerExtraProduct * (ids.length - specs.size) + K.cuPerExtraSpecialization * (specs.size - types.size) + K.cuPerExtraBuildingType * Math.max(0, lines.size - 1)
-    + furtherStepLoad(tiers.size);
+  const vertical = rangeLoad([...count.keys()].filter((id) => !isLab(id))) + furtherStepLoad(tiers.size);
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
   const parts: Spans = { workforce: sector * labor, footprint: sector * sites, vertical: sector * vertical };
   const total = parts.workforce + parts.footprint + parts.vertical;

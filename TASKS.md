@@ -858,7 +858,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The view `me.execs`, the preview `executive`, and severance in the takeover offer; levels are in no other player's view
 - [x] OPS · TEAM in both apps (`src/team/parts.tsx`, `tests/teamScreens.test.ts`), the executive's name on what runs by itself, help and tour
 - [x] A new founder with a whole chain on the first day stays over the cap through the first week, whichever chiefs are raised
-- [ ] Prestige and brand for the CMO, once both are in the game
+- [x] The CMO builds prestige faster (`fasterPrestige`), never past the ceiling and never softening the drop
+- [x] The hire window tells the room a level adds, what a week saves in overhead less the pay, and how much of the cap is used (`roomOf`, `roomText`)
+- [ ] Brand for the CMO, once it is in the game
 - [ ] Measure again: pacing of resets with seats bought early, returns, freight, ratings, takeovers, research, tick time; and when a whole chain pays for a new founder
 
 ## Store standard, prestige and clearance (`src/engine/prestige.ts`, `tests/prestige.test.ts`)
@@ -866,7 +868,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Price room (`priceRoom`, the one function of prestige in every price limit) and the draw on richer households (`prestigeDraw`), both 1 at `K.prestige.neutral`, in `src/data/retail.ts`
 - [x] Clearance (`setClearance`): the price from what the store really got, capped at the market value, no prestige or draw, and a floor under what the stores of that kind buy
 - [x] Views (`me.facilities[].prestige`, `me.buying[].inputs[].floor`, `cities[].stores`), screens in both apps (`src/stores/parts.tsx`), help
-- [ ] The focus factor on the ceiling and the marketing chief's pace of building (`PRESTIGE_HOOKS`): both are in the formula and stand at 1
+- [ ] The focus factor on the ceiling (`PRESTIGE_HOOKS.focus`): it is in the formula and stands at 1
 - [ ] Calibrate the settings against a full run
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)

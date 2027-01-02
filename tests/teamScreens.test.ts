@@ -9,13 +9,14 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { setCatalog } from '../src/live/catalog.ts';
 import { orderText } from '../src/live/orders.ts';
+import { pct, usd } from '../src/live/format.ts';
 import { Ops } from '../src/live/screens/Ops.tsx';
 import type { Catalog, PlayerView } from '../src/live/types.ts';
 import { ORDER_TYPES } from '../src/server/orders/registry.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
 import { catalogOf } from '../src/server/catalog.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { EFFECT, LOOKS_AFTER } from '../src/team/parts.tsx';
+import { EFFECT, LOOKS_AFTER, PlanLines, roomOf, roomText } from '../src/team/parts.tsx';
 import { seat } from './executives.fixture.ts';
 
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -71,6 +72,21 @@ describe('what the server says', () => {
     expect(ask(t, 'CPO', 9)).toMatchObject({ refusal: expect.stringMatching(/one level at a time/), cost: 0 });
     expect(ask(t, 'CPO', 3)).toMatchObject({ refusal: null, cashAfter: 100_00 - E.severanceFor(t, 'CPO', 3) });
     expect(E.assertSound(t)).toBeUndefined();
+  });
+  it('tells the room a level adds, what a week saves for sure, and whether the room there is gets used', () => {
+    const show = { usd, money: usd, pct }, t = E.cloneWorld(s), p = ask(t, 'COO', 1), room = roomOf(p)!;
+    expect(room.change).toBeCloseTo(p.capAfter - p.capBefore, 9);
+    expect(room.net).toBe(p.adminBefore - p.adminAfter - (p.payAfter - p.payBefore));
+    // A chief who leaves the cap alone has no such lines, as what they improve is not in it.
+    expect(roomOf(ask(t, 'CFO', 3))).toBeNull();
+    const drawn = (x: typeof p, up = true) => draw(createElement(PlanLines, { plan: x, up, show, line: (label: string, value: ReactNode) => createElement('p', { key: label }, `${label}: `, value) }));
+    expect(drawn(p)).toContain('Room it adds: +');
+    expect(drawn(ask(t, 'CFO', 3))).not.toMatch(/Room|less pay/);
+    const at = (load: number, pay: number) => ({ ...p, load, capBefore: 40, capAfter: 44, adminBefore: 1000_00, adminAfter: 900_00, payBefore: 0, payAfter: pay });
+    expect(roomText(at(20, 50_00), true, show)).toBe('The company uses 50% of its cap now: 20.0 is free.');
+    expect(roomText(at(20, 150_00), true, show)).toMatch(/costs \$50 a week more in pay than it saves in overhead\. The room is worth that only if the company grows into it\.$/);
+    expect(roomText(at(43, 50_00), true, show)).toBe('The company is 3.0 over its cap now.');
+    expect(roomText({ ...at(39, 0), capAfter: 36 }, false, show)).toMatch(/One level less leaves it 3\.0 over\.$/);
   });
   it('gives the seats to their own company alone', () => {
     const v = playerView(s), others = JSON.stringify({ ...v, me: null });

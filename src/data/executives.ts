@@ -7,7 +7,7 @@ export const EXEC_ROLES: readonly ExecRole[] = ['COO', 'CHRO', 'CPO', 'CMO', 'CF
 
 /** What an executive improves, apart from the Complexity cap. */
 export type ExecEffect =
-  | 'machineWear' | 'soilWear' | 'searchCost' | 'crewSkill' | 'freight' | 'advertising' | 'customerGrowth'
+  | 'machineWear' | 'soilWear' | 'searchCost' | 'crewSkill' | 'freight' | 'advertising' | 'customerGrowth' | 'storePrestige'
   | 'borrowSpread' | 'buyback' | 'shareDiscount' | 'buyoutPremium' | 'labResearch' | 'labCoverage';
 
 export const EXEC = {
@@ -36,7 +36,7 @@ export const EXEC = {
     COO: { machineWear: 0.15, soilWear: 0.15, searchCost: 0.25 },
     CHRO: { crewSkill: 0.03 },
     CPO: { freight: 0.12 },
-    CMO: { advertising: 0.2, customerGrowth: 0.25 },
+    CMO: { advertising: 0.2, customerGrowth: 0.25, storePrestige: 0.5 },
     CFO: { borrowSpread: 0.2, buyback: 0.15, shareDiscount: 0.3, buyoutPremium: 1 },
     CTO: { labResearch: 0.3, labCoverage: 0.3 },
   } as Record<ExecRole, Partial<Record<ExecEffect, number>>>,

@@ -28,8 +28,8 @@ export const EXEC = {
   severanceWeeks: 12,
   /** The part of a founder's reach that each of these three adds to: at most `liftMax`, with the share `liftKeep` of what is missing left over by every level. */
   lifts: { COO: 'footprint', CHRO: 'workforce', CPO: 'vertical' } as Partial<Record<ExecRole, 'workforce' | 'footprint' | 'vertical'>>,
-  liftMax: 1.6,
-  liftKeep: 0.94,
+  liftMax: 1,
+  liftKeep: 0.9,
   /** The most each effect can come to, and the share of what is missing that every level leaves over. */
   effectKeep: 0.8,
   effects: {

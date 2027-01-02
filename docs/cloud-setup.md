@@ -118,7 +118,7 @@ migration, the old version refuses to start on the newer database, so write a ne
 The server can give out the game's page itself. Then a test needs no domain, no host for the page and no email service: people open the server's address and sign in with Google. This is off unless you switch it on.
 It has not been tried on Cloud Run or with Google yet.
 
-**Without the list in step 3, anybody with a Google account who finds the address can join.** Google does not keep them out, also while the app is "in testing" there: that limit does not count for an app that asks for no more
+**With `LIMIT_SIGN_IN` set to `open` instead of the list in step 3, anybody with a Google account who finds the address can join.** Google does not keep them out, also while the app is "in testing" there: that limit does not count for an app that asks for no more
 than the email address ([Google's page](https://support.google.com/cloud/answer/15549945), read on 2027-01-02).
 
 1. In Cloud Shell, read the address of the server. Use this one: the console may show a second address, which only leads to this one. Put it in no file, issue or GitHub variable:
@@ -146,7 +146,7 @@ read -r LIST && printf %s "$LIST" | gcloud secrets versions add allowed-emails -
 | Variable | Value |
 | --- | --- |
 | `SERVE_GAME` | `1` |
-| `LIMIT_SIGN_IN` | `1`: only the people on the list may sign in |
+| `LIMIT_SIGN_IN` | `1`: only the people on the list may sign in. `open`: everybody may join. With `SERVE_GAME`, the deployment stops when neither is there |
 | `EMAIL_SIGN_IN` | `off`: no sign-in codes are sent, and the page does not offer them. `EMAIL_FROM` and the key in `email-api-key` are then not needed |
 | `GOOGLE_CLIENT_ID` | the client ID from step 2 |
 

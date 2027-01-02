@@ -76,7 +76,7 @@ describe('the switches of a test', () => {
     expect(d.secrets).toEqual(USUAL);
   });
   it('SERVE_GAME puts the game at the address of the service, which the log shows only to have it masked', () => {
-    expect(checks({ SERVE_GAME: '1', EMAIL_FROM: FROM }).status).toBe(0);
+    expect(checks({ SERVE_GAME: '1', LIMIT_SIGN_IN: '1', EMAIL_FROM: FROM }).status).toBe(0);
     const d = deployed({ SERVE_GAME: '1', EMAIL_FROM: FROM, ALLOWED_ORIGIN: GAME });
     expect(d.settings).toEqual(['TRUSTED_PROXIES=1', 'DB_CONNECTIONS=8', `ALLOWED_ORIGIN=${OWN}`, `API_ADDRESS=${OWN}`, `EMAIL_FROM=${FROM}`, 'SERVE_GAME=1']);
     expect(d.secrets).toEqual(USUAL);
@@ -89,8 +89,15 @@ describe('the switches of a test', () => {
     expect(d.secrets).toEqual(['DATABASE_URL=database-url:latest', 'AUTH_SECRET=auth-secret:latest', 'GOOGLE_CLIENT_SECRET=google-client-secret:latest', 'ALLOWED_EMAILS=allowed-emails:latest']);
     expect(flow).not.toMatch(/(vars|secrets)\.ALLOWED_EMAILS/);
   });
+  it('SERVE_GAME asks who may sign in, and everybody may only when that is said', () => {
+    expect(checks({ SERVE_GAME: '1', EMAIL_FROM: FROM })).toMatchObject({ status: 1, said: '::error::The page is served at a public address. Set LIMIT_SIGN_IN to 1, or to open if everybody may join\n' });
+    expect(checks({ SERVE_GAME: '1', LIMIT_SIGN_IN: 'open', EMAIL_FROM: FROM }).status).toBe(0);
+    expect(checks({ LIMIT_SIGN_IN: 'open', ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM }).status).toBe(0);
+    const env = { SERVE_GAME: '1', EMAIL_FROM: FROM };
+    expect(deployed({ ...env, LIMIT_SIGN_IN: 'open' })).toEqual(deployed(env));
+  });
   it('a slip in one of them stops the deployment', () => {
-    for (const [name, slip] of [['SERVE_GAME', 'true'], ['LIMIT_SIGN_IN', 'yes'], ['EMAIL_SIGN_IN', 'Off'], ['LIMIT_SIGN_IN', '1,']]) expect(checks({ ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM, [name]: slip }).status, slip).toBe(1);
+    for (const [name, slip] of [['SERVE_GAME', 'true'], ['LIMIT_SIGN_IN', 'yes'], ['LIMIT_SIGN_IN', 'Open'], ['EMAIL_SIGN_IN', 'Off'], ['LIMIT_SIGN_IN', '1,']]) expect(checks({ ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM, [name]: slip }).status, slip).toBe(1);
   });
 });
 

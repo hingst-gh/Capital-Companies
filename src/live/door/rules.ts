@@ -60,7 +60,9 @@ export function googleReturn(href: string): { came: SignInReturn; address: strin
   u.searchParams.delete('signin');
   return { came: came as SignInReturn, address: u.pathname + u.search + u.hash };
 }
-export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again, or use your email.';
+export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again.';
+/** Why the player is at the door again. Email is named only once it is known that the server signs in by it. */
+export const sayWhy = (said: string, ways: Ways | null): string => (said === GOOGLE_FAILED && ways?.email ? 'Google sign-in did not finish. Try again, or use your email.' : said);
 /** The server has a list of who may sign in, and the address of the Google account is not on it. The same words as the server's for the other ways in. */
 export const NOT_INVITED = 'This test is by invitation. Ask the owner to add your address.';
 /** For a player who is still signed in, and wanted to link Google. */

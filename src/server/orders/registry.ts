@@ -37,10 +37,10 @@ export interface OrderType {
    */
   notAfter?: Readonly<Record<string, string>>;
   /**
-   * On an order that ends the company: it can say which one it is for with `life`, as the page that gives it was served it (`lifeMark` in `src/db/orders.ts`), and is refused when the player has
-   * another one by now. Left out, it is for the company there is. The engine never gets it.
+   * On an order that ends the company: it has to say which one it is for with `life`, as the page that gives it was served it (`lifeMark` in `src/db/orders.ts`), and is refused when the player has
+   * another one by now. The engine never gets it.
    */
-  life?: true;
+  life?: 'needed';
   /** The arguments that are the id of something an earlier order may have made, and what kind of thing that is; null for a kind that has no handles. */
   refers?: Readonly<Record<string, Kind | ((args: Args) => Kind | null)>>;
 }
@@ -57,7 +57,9 @@ const about = <T extends OrderType>(kind: Kind, type: T): T => ({ ...type, refer
 const ofBuilding = <T extends OrderType>(type: T): T => about('building', type);
 const onPlot = <T extends OrderType>(type: T): T => ({ ...type, refers: { plotId: 'plot' } });
 
-const endsCompany = <T extends OrderType & { sent?: unknown }>(type: T) => ({ ...type, life: true }) as Omit<T, 'sent' | 'life'> & { life: true; sent?: NonNullable<T['sent']> & { life?: string } };
+const endsCompany = <T extends OrderType & { sent?: unknown }>(type: T) => ({ ...type, life: 'needed' }) as Omit<T, 'sent' | 'life'> & { life: 'needed'; sent?: NonNullable<T['sent']> & { life: string } };
+/** What the player reads when a close or a wipe comes without its `life`: their page is older than the rule. */
+export const NO_LIFE = 'Reload the page and try again: this order does not say which company it is for';
 const OVER_WAITS = 'Starting over completely is already waiting for this company';
 
 const ORDERS = {
@@ -165,7 +167,7 @@ const read = (from: Args, name: Name): unknown => (Object.hasOwn(from, plain(nam
  * The described arguments of an order and no others, ready to be stored. Gives a sentence instead when one is missing or is something no
  * order takes. A number too large for JSON is refused here: stored, it would turn into null, which clears a setting.
  */
-export function readArgs(type: Pick<OrderType, 'args' | 'life'>, sent: unknown): Args | string {
+export function readArgs(type: { args: OrderType['args']; /** As on an order; on a preview, which gives a `life`, one may come along. */ life?: 'needed' | true }, sent: unknown): Args | string {
   if (!isObject(sent)) return 'The arguments of an order come as an object';
   const take = (from: Args, names: readonly Name[]): Args | string => {
     const out: Args = {};
@@ -191,6 +193,7 @@ export function readArgs(type: Pick<OrderType, 'args' | 'life'>, sent: unknown):
     values[plain(g.name)] = inner;
   }
   const life = type.life ? read(sent, 'life') : undefined;
+  if (life === undefined && type.life === 'needed') return NO_LIFE;
   if (life !== undefined) { if (typeof life !== 'string' || !/^[\w-]{1,40}$/.test(life)) return '"life" cannot be read'; values.life = life; }
   return values;
 }

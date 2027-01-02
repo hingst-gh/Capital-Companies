@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { submitOrder } from '../src/db/orders.ts';
+import { lifeMark, submitOrder } from '../src/db/orders.ts';
 import { dealsBefore, KEEP_WEEKS, keepDeals, lastRecords, saveRecord } from '../src/db/records.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld } from '../src/db/worldRows.ts';
@@ -73,7 +73,7 @@ describe('the way from a deal to the report', () => {
     expect(await tradeNow(db, order(bee, 'buyShares', { key: a, n: shares * 0.1 }), now)).toMatchObject({ ok: true });
     expect(deals(await world())).toEqual([]);
     expect(await dealsBefore(db, 1, 5)).toEqual([expect.objectContaining({ kind: 'security', buyer: fb, issuer: a })]);
-    expect(await submitOrder(db, order(bee, 'resetCompany', { injection: 0 }), now())).toMatchObject({ ok: true });
+    expect(await submitOrder(db, order(bee, 'resetCompany', { injection: 0, life: lifeMark(bee) }), now())).toMatchObject({ ok: true });
     await week();
     expect(await dealsBefore(db, 1, 99)).toEqual([]);
 

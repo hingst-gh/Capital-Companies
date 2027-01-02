@@ -11,7 +11,7 @@ import { createWorld, loadWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { handleOf } from '../src/server/orders/handles.ts';
-import { applyOrder, argList, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
+import { applyOrder, argList, NO_LIFE, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import { fresh, named, NOT_AFTER, NOT_ORDERS, ORDERS } from './orderCases.ts';
 
@@ -44,8 +44,8 @@ describe('the order registry', () => {
   });
 
   it('drops what is not described, the engine\'s own arguments among it', () => {
-    const reset = { give: 0.5, forced: true, weights: { workforce: 1, forced: true }, opts: { forced: true } };
-    expect(readArgs(ORDER_TYPES.resetCompany, reset)).toEqual({ give: 0.5, weights: { workforce: 1 } });
+    const reset = { life: 'c1-0', give: 0.5, forced: true, weights: { workforce: 1, forced: true }, opts: { forced: true } };
+    expect(readArgs(ORDER_TYPES.resetCompany, reset)).toEqual({ life: 'c1-0', give: 0.5, weights: { workforce: 1 } });
     expect(argList(ORDER_TYPES.resetCompany, reset)).toEqual([{ give: 0.5, weights: { workforce: 1 } }]);
     const bond = { face: 1, termTicks: 2, couponBp: 3, mode: 'all' };
     expect(argList(ORDER_TYPES.issueBond, { ...bond, budget: 9, 1: 9 })).toEqual([bond]);
@@ -74,7 +74,8 @@ describe('the order registry', () => {
     expect(readArgs(reviewSurvey, { takes: [{ id: 1 }] })).toMatch(/tenure/);
     expect(readArgs(setBondOrder, {})).toMatch(/order/);
     for (const order of [5, [], 'x']) expect(readArgs(setBondOrder, { order })).toMatch(/cannot be read/);
-    for (const weights of [5, null, { workforce: {} }]) expect(readArgs(resetCompany, { weights })).toMatch(/cannot be read/);
+    for (const weights of [5, null, { workforce: {} }]) expect(readArgs(resetCompany, { weights, life: 'c1-0' })).toMatch(/cannot be read/);
+    for (const [type, args] of [[resetCompany, { give: 0.5 }], [ORDER_TYPES.wipeAccount, { confirmName: 'Us' }]] as const) for (const more of [{}, { life: undefined }, Object.create({ life: 'c1-0' })]) expect(readArgs(type, Object.assign(more, args))).toBe(NO_LIFE);
   });
 
   it('refuses names that are no queued order, whatever they are', () => {
@@ -105,7 +106,7 @@ describe('sending an order', () => {
   beforeEach(newWorld);
   it.each(NOT_AFTER)('refuses $order while $waits waits, until that is taken back or dealt with', async ({ order: name, waits, says }) => {
     const args = (n: string) => named(ORDER_TYPES[n], [ORDERS[n]].flat()[0].args(game)), first = order(waits, args(waits)), had = taken(await submitOrder(db, first, BEFORE));
-    const empty = name === 'wipeAccount' ? args(name) : {};
+    const empty = name === 'wipeAccount' ? args(name) : named(ORDER_TYPES[name], []);
     for (const sent of [args(name), empty]) expect(await submitOrder(db, order(name, sent), BEFORE)).toEqual({ ok: false, code: 'order_refused', error: says });
     // While the week is being resolved it would be for the next one, and the player has not seen the new company yet.
     expect(await submitOrder(db, order(name, empty), LATE)).toEqual({ ok: false, code: 'order_refused', error: says });

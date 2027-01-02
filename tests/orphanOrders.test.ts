@@ -31,8 +31,10 @@ async function ask(method: string, path: string, as: string, body?: unknown): Pr
   const r = await app.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { origin: ORIGIN, [DEV_HEADER]: as, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } });
   return { status: r.status, body: await r.json() };
 }
-const send = (as: string, name: string, args: unknown = {}) => ask('POST', '/orders', as, { name, args, clientId: randomUUID() });
-const sent = async (as: string, name: string, args: unknown = {}): Promise<number> => { const r = await send(as, name, args); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(r.body.wouldRefuse ?? null).toBeNull(); return r.body.order.id; };
+/** An order that ends the company is for the one of the player's page, unless it says otherwise. */
+const send = async (as: string, name: string, args: object = {}) => ask('POST', '/orders', as, { name, args: { ...(ORDER_TYPES[name].life ? { life: await lifeOn(as) } : {}), ...args }, clientId: randomUUID() });
+const lifeOn = async (as: string): Promise<string> => (await ask('GET', '/me', as)).body.view.me.company.life;
+const sent = async (as: string, name: string, args: object = {}): Promise<number> => { const r = await send(as, name, args); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(r.body.wouldRefuse ?? null).toBeNull(); return r.body.order.id; };
 /** Resolves a week, and says why orders were refused in it. */
 async function week(): Promise<Record<number, string>> {
   const r = await runTick(db, now, { worldId: 1, snapshotDir: dir, engineSha: 'abc', waitUntil: null });
@@ -92,7 +94,7 @@ describe('orders that wait when their company ends', () => {
     const next = await mine(ben);
     expect(closes(next)).toBe(1);
     // The player reads it before the week comes, and may close the new company, which the dead order does not stand in the way of.
-    expect((await ask('POST', '/preview', ben, { order: 'resetCompany', args: {} })).body.result).toMatchObject({ refusal: null });
+    expect((await ask('POST', '/preview', ben, { order: 'resetCompany', args: { life: await lifeOn(ben) } })).body.result).toMatchObject({ refusal: null });
     const given = await sent(ben, 'setAutoCredit', { cents: 0 });
     expect(await week()).toEqual({ [close]: GONE, [name]: GONE });
     expect(await fate(ben, close)).toMatchObject({ status: 'rejected', reason: GONE });
@@ -192,10 +194,12 @@ describe('orders that wait when their company ends', () => {
       for (const x of bad) {
         const r = await send(ben, name, { ...args[name], life: x.life });
         expect([r.status >= 400, r.body.error?.code, r.body.error?.message], `${name} ${JSON.stringify(x.life)}`).toEqual([true, x.code, x.says]);
-        if (x.code === 'order_refused') expect((await ask('POST', '/preview', ben, { order: name, args: { ...args[name], life: x.life } })).body.result.refusal).toBe(GONE);
+        const p = (await ask('POST', '/preview', ben, { order: name, args: { ...args[name], life: x.life } })).body;
+        expect(p.result?.refusal ?? p.error.message).toBe(x.says);
       }
       expect(await closed()).toBe(0);
     }
+    for (const name of ['reset', 'wipe']) expect((await ask('POST', '/preview', ben, { preview: name, args: { life: old } })).body.result).toMatchObject({ refusal: GONE, refusalKind: 'life', life });
     const close = await sent(ben, 'resetCompany', { life });
     expect(await served(ben)).toBe(life); // the company there is, not the one the waiting close will start
     expect(await week()).toEqual({});
@@ -211,7 +215,8 @@ describe('orders that wait when their company ends', () => {
 
   it('the migration marks what already waits for the open week, and no page shows the mark', async () => {
     const ben = await player('Ben'), seq = await sent(ben, 'resetCompany'), life = async () => (await db.query<{ life: number | null }>('select life from game.orders where seq = $1', [seq]))[0].life;
-    expect(JSON.stringify((await ask('GET', '/orders', ben)).body)).not.toMatch(/"life"/);
+    expect(await fate(ben, seq)).toMatchObject({ args: { life: await lifeOn(ben) } }); // only what they sent themselves
+    expect(await fate(ben, seq)).not.toHaveProperty('life');
     await db.query('update game.orders set life = null');
     const sql = readFileSync(new URL('../src/db/migrations/014_order_lives.sql', import.meta.url), 'utf8');
     await lite.exec(sql.slice(sql.indexOf('update game.orders')));

@@ -1,5 +1,6 @@
 /** A world in which three people play at once and do with each other all that the game lets them. For `manyHumans.test.ts`. */
 import * as E from '../src/engine/index.ts';
+import type { ProductId } from '../src/data/recipes.ts';
 import type { GameState } from '../src/engine/index.ts';
 
 const NAMES = ['Ash', 'Birch', 'Cedar'];
@@ -25,9 +26,9 @@ function enrich(s: GameState): void {
 }
 
 export interface Played { s: GameState; done: Record<string, number> }
-/** Plays it. `at` is called after every week and after every deal between people. */
-export function peopleAtPlay(weeks = 200, at: (s: GameState) => void = () => {}, seed = 5, names = NAMES): Played {
-  const s = threePeople(seed, names), done: Record<string, number> = {}, [a, b, c] = E.humansOf(s), bots = [E.strategies.manager(true), E.strategies.greedy(), E.strategies.manager(false)];
+/** Plays it. `at` is called after every week and after every deal between people. Most of the time goes into weighing what to build next: `allow` leaves only some products to weigh. */
+export function peopleAtPlay(weeks = 200, at: (s: GameState) => void = () => {}, seed = 5, names = NAMES, allow?: (id: ProductId) => boolean): Played {
+  const s = threePeople(seed, names), done: Record<string, number> = {}, [a, b, c] = E.humansOf(s), bots = [E.strategies.manager(true, allow), E.strategies.greedy(false, allow), E.strategies.manager(false, allow)];
   const act = (name: string, f: () => string | null): void => { if (f() === null) { done[name] = (done[name] ?? 0) + 1; at(s); } };
   enrich(s);
   for (let t = 3; t <= weeks; t++) {

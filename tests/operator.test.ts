@@ -34,7 +34,7 @@ import { settingOf } from '../src/server/operator/trial.ts';
 import { planRebalance, rebalanceOf, rebalanceStep, seedOf } from '../src/server/tick/rebalance.ts';
 import { grownWorld, openingWorld, STARTER_NAME } from '../src/server/starter.ts';
 import { runTick } from '../src/server/tick/run.ts';
-import { byName, copy as copyOf, pair } from './freezeWorld.ts';
+import { byName, copy as copyOf, packed, pair } from './freezeWorld.ts';
 import { peopleAtPlay } from './manyPeople.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -71,6 +71,27 @@ beforeEach(async () => {
   await migrate(db);
   clock = T0 - 3_600_000;
 });
+interface Step { tick: number; text: string }
+let busyWeeks: Step[] | undefined;
+/**
+ * Three people who do all that the game lets them for 160 weeks, with a listing, a takeover and a shop among it: the world after every step of some of its
+ * weeks. It is played once for all tests. Its players weigh only these products when they build: weighing all of them, and shops above all, took most of a
+ * minute and changed nothing in the deals between people. The shop is built for them.
+ */
+function busy(weeks: (tick: number) => boolean): GameState[] {
+  if (!busyWeeks) {
+    const all: Step[] = [], MAKE: ProductId[] = ['M4', 'M6', 'M13', 'M27', 'T9', 'T10'];
+    let shop = false;
+    const { done } = peopleAtPlay(160, (s) => {
+      if (!shop && s.tick === 10) { shop = true; expect(E.build(E.humansOf(s)[1], 'C4', 0)).toBeNull(); }
+      if (s.tick % 9 === 0 || s.tick % 20 === 5) all.push({ tick: s.tick, text: packed(s) });
+    }, 5, undefined, (id) => MAKE.includes(id));
+    // All of it did happen
+    for (const deal of ['bond', 'bondOrder', 'call', 'shares', 'sell', 'soldLand', 'survey', 'listed', 'ipo', 'takeover', 'dividend', 'birchBuys', 'failed']) expect([deal, done[deal] > 0]).toEqual([deal, true]);
+    busyWeeks = all;
+  }
+  return busyWeeks.filter((x) => weeks(x.tick)).map((x) => { const s = JSON.parse(x.text) as GameState; E.linkRealm(s); return s; });
+}
 async function start(w = copyOf(PAIR)): Promise<{ id: string; companyId: string }[]> {
   await createWorld(db, 1, w);
   await openFirstTick(db, 1, OPEN);
@@ -180,9 +201,12 @@ describe('reset players', () => {
     expect(gone.absenceRepaid + gone.absenceLost).toBe(lent);
     expect([gone.absenceRepaid > 0, gone.absenceLost > 0]).toEqual([true, true]);
     E.assertSound(w);
-    let n = 0;
-    peopleAtPlay(160, (s) => { if (s.tick % 9 === 0) { const c = copyOf(s); removePlayers(c); E.assertSound(c); E.advanceTick(c); E.assertSound(c); n++; } });
-    expect(n).toBeGreaterThan(15);
+    const steps = busy((tick) => tick % 9 === 0);
+    expect(steps.length).toBeGreaterThan(50);
+    // Among them are worlds with a player's public company, and with a player's open shop.
+    expect(steps.some((c) => E.humansOf(c).some(E.isPublic))).toBe(true);
+    expect(steps.some((c) => E.humansOf(c).some((x) => x.facilities.some((f) => f.recipe === 'C4' && f.buildTicksLeft === 0)))).toBe(true);
+    for (const c of steps) { removePlayers(c); E.assertSound(c); E.advanceTick(c); E.assertSound(c); }
   });
 
   it('winds up a frozen company like the others, pays the government for what it holds of players, and leaves it what it holds of computer-run companies', () => {
@@ -500,9 +524,9 @@ describe('reset economy', () => {
   });
 
   it('holds wherever a busy world is, and without a seed', () => {
-    let n = 0;
-    peopleAtPlay(160, (s) => { if (s.tick % 20 === 5) { const c = copyOf(s); restartEconomy(c, null); E.assertSound(c); E.assertIds(c); E.advanceTick(c); E.advanceTick(c); E.assertSound(c); n++; } });
-    expect(n).toBeGreaterThan(6);
+    const steps = busy((tick) => tick % 20 === 5);
+    expect(steps.length).toBeGreaterThan(6);
+    for (const c of steps) { restartEconomy(c, null); E.assertSound(c); E.assertIds(c); E.advanceTick(c); E.advanceTick(c); E.assertSound(c); }
   }, 120_000);
 
   it('shows who gains and loses, keeps accounts and orders, and the next week is resolved', async () => {

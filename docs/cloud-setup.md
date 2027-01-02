@@ -94,6 +94,8 @@ It starts nothing by itself. Delete it to switch deployments off.
 ## 5. The first deployment
 
 1. Actions > "Deploy the server" > Run workflow, on the default branch, with the tick at **Make the world**.
+   To open on a world in which the computer-run companies have already played for a while, also give a number of weeks (0 to 200, such as 60) in the field below it. Left at 0, the world is brand-new.
+   This can only be chosen while there is no world: later the number is ignored ([what it does](deploy.md#the-tick-job)).
 2. Open the run, press "Review deployments" and approve. Look at what you approve: the commit is named there.
 3. It builds the image, brings the database up to date, gives the weekly job the new image, makes the world, starts the server and asks it at `/ready`. If one step fails, the later ones are not done.
    It may wait up to half an hour first, because nothing is changed around the end of a week.

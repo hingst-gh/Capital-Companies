@@ -32,7 +32,7 @@ import { playersHold, removePlayers } from '../src/server/operator/players.ts';
 import { rejoin } from '../src/server/rejoin.ts';
 import { settingOf } from '../src/server/operator/trial.ts';
 import { planRebalance, rebalanceOf, rebalanceStep, seedOf } from '../src/server/tick/rebalance.ts';
-import { openingWorld, STARTER_NAME } from '../src/server/starter.ts';
+import { grownWorld, openingWorld, STARTER_NAME } from '../src/server/starter.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import { byName, copy as copyOf, pair } from './freezeWorld.ts';
 import { peopleAtPlay } from './manyPeople.ts';
@@ -556,6 +556,17 @@ describe('reset world', () => {
     await week();
     expect((await world()).tick).toBe(1);
   });
+  it('can be played forward before anybody joins', async () => {
+    const [ann] = await start();
+    await expect(sure({ do: 'reset world', grow: 201 })).rejects.toThrow('--grow takes a whole number of weeks from 0 to 200');
+    expect((await op({ do: 'reset world', seed: 9, grow: 5 })).text).toMatch(/seed 9, played 5 weeks forward without players: week 5, .*becomes week 6\./s);
+    await sure({ do: 'reset world', seed: 9, grow: 5 });
+    expect(await hash()).toBe(worldHash(grownWorld(9, 5)));
+    expect(await db.query(`select number, status, resolves_at as at from game.ticks`)).toEqual([{ number: 6, status: 'open', at: OPEN.resolvesAt }]);
+    expect((await joinAccount(db, 1, ann.id, 'My Company', now)).ok).toBe(true);
+    await week();
+    expect((await world()).tick).toBe(6);
+  });
 });
 
 describe('nobody else', () => {
@@ -583,6 +594,7 @@ describe('nobody else', () => {
     const run = (...args: string[]): string => { try { return execFileSync('node', [ROOT + 'src/server/operator/main.ts', ...args], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, DATABASE_URL: '' } }); } catch (e) { return (e as { stderr: string }).stderr; } };
     expect(run()).toMatch(/^Usage: npm run operator/);
     expect(run('reset', 'players', '--seed', '3')).toMatch(/Only reset world/);
+    expect(run('reset', 'players', '--grow', '3')).toMatch(/Only reset world takes --grow/);
     expect(run('reset', 'players', '--weeks', '3')).toMatch(/--weeks/);
     expect(run('compare', '--with', 'luck')).toMatch(/--with takes/);
     expect(run('rebalance', 'stop', '--over', '2')).toMatch(/Only rebalance/);

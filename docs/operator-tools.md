@@ -25,7 +25,7 @@ npm run operator -- copy restore <name> [--keep-players | --detach-players]
 npm run operator -- copy delete <name>
 npm run operator -- reset players
 npm run operator -- reset economy
-npm run operator -- reset world [--seed <n>]
+npm run operator -- reset world [--seed <n>] [--grow <weeks>]
 npm run operator -- rebalance [--over <weeks>]
 npm run operator -- rebalance stop
 npm run operator -- compare [<copy>] [--with rebalance [--over <weeks>] | --with reset-economy] [--set K.<name>=<number>]...
@@ -149,6 +149,7 @@ reset, restore a copy from before players grew large.
 ## Reset the world
 
 A new world from today's settings (`newWorld`), with the world's number as its seed unless `--seed` gives another. Orders and weeks of the old world go, and a rebalance that is under way ends. The week that is open keeps its times and becomes week 1.
+With `--grow <weeks>`, 200 at most, the new world is first played that many weeks forward without players, as `npm run tick -- --new --grow` does ([the tick job](deploy.md#the-tick-job)); after 60 weeks the open week becomes week 61.
 The government's record of absences starts empty. Every account goes to the join page with sign-ins intact, and people who were waiting for a company ask again. Saved copies stay.
 
 ## Who gains and who loses

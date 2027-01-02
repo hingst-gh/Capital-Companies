@@ -26,14 +26,14 @@ import type { CopyInfo } from './copies.ts';
 import { restartEconomy } from './economy.ts';
 import { listedFinds, playersHold, removePlayers } from './players.ts';
 import { settingOf, tryOut } from './trial.ts';
-import { openingWorld } from '../starter.ts';
+import { grownWorld, growRefusal } from '../starter.ts';
 
 /** The command was not carried out, and nothing has changed. The message is for the operator. */
 export class Refused extends Error {}
 export type Command =
   | { do: 'copy save' | 'copy delete'; name: string } | { do: 'copy list' | 'log' }
   | { do: 'copy restore'; name: string; /** What becomes of today's players. Left out, both answers are shown and nothing is done. */ players?: 'keep' | 'detach' }
-  | { do: 'reset players' } | { do: 'reset world'; seed?: number } | { do: 'name'; name: string }
+  | { do: 'reset players' } | { do: 'reset world'; seed?: number; /** Weeks the new world is played forward without players. */ grow?: number } | { do: 'name'; name: string }
   | { do: 'rebalance'; /** Weeks to spread it over. */ over?: number; seed?: number; /** Weeks the report looks ahead. */ weeks?: number; all?: boolean } | { do: 'rebalance stop' }
   | { do: 'reset economy'; seed?: number; weeks?: number; all?: boolean }
   | { do: 'report'; /** The last weeks to look at. All that are kept, if left out. */ weeks?: number; /** As data, with everything in it. */ json?: boolean; /** The private thresholds (`WATCH_RULES`), as text. */ rules?: string }
@@ -186,15 +186,18 @@ function resetPlayers(worldId: number): Change {
   };
 }
 
-function resetWorld(worldId: number, seed = worldId): Change {
+function resetWorld(worldId: number, seed = worldId, grow = 0): Change {
   if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) throw new Refused('--seed takes a whole number from 1 to 4294967295');
+  const refused = growRefusal(grow);
+  if (refused !== null) throw new Refused(refused);
+  const fresh = grownWorld(seed, grow); // before the world's lock is taken, as it can take a while
   return {
     plan: async (q, at) => {
-      const { state } = await readWorld(q, worldId), { playing, waiting } = await accountsIn(q, worldId), orders = await ordersWaiting(q, worldId), fresh = openingWorld(seed);
+      const { state } = await readWorld(q, worldId), { playing, waiting } = await accountsIn(q, worldId), orders = await ordersWaiting(q, worldId);
       return {
         lines: [
-          `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings, seed ${seed}: ${worldLine(fresh)}.`,
-          `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay. Every account starts with a full grant reserve.`, 'The week that is open now keeps its times and becomes week 1.',
+          `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings, seed ${seed}${grow ? `, played ${many(grow, 'week')} forward without players` : ''}: ${worldLine(fresh)}.`,
+          `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay. Every account starts with a full grant reserve.`, `The week that is open now keeps its times and becomes week ${fresh.tick + 1}.`,
         ],
         apply: async (r) => {
           const times = await openTimes(r, worldId, at);
@@ -203,7 +206,7 @@ function resetWorld(worldId: number, seed = worldId): Change {
           const version = await clearWorld(r, worldId);
           await writeWorld(r, fresh, { worldId, version, world: '', companies: {}, founders: {} });
           await r.query('update game.worlds set engine_sha = null where id = $1', [worldId]);
-          await openWeek(r, worldId, 1, times);
+          await openWeek(r, worldId, fresh.tick + 1, times);
           return [];
         },
       };
@@ -349,7 +352,7 @@ export async function runCommand(db: Db, c: Command, o: Options): Promise<Outcom
     }) }, o);
     case 'copy restore': return change(db, c.do, restore(c.name, c.players, o.confirm !== undefined, worldId), o);
     case 'reset players': return change(db, c.do, resetPlayers(worldId), o);
-    case 'reset world': return change(db, c.do, resetWorld(worldId, c.seed), o);
+    case 'reset world': return change(db, c.do, resetWorld(worldId, c.seed, c.grow), o);
     case 'reset economy': return change(db, c.do, resetEconomy(worldId, c), o);
     case 'rebalance': return change(db, c.do, rebalance(worldId, c), o);
     case 'rebalance stop': return change(db, c.do, stopRebalance(worldId), o);

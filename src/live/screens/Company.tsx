@@ -192,13 +192,16 @@ export const partOf = (share: number, rough: boolean): string => (!rough ? partT
 export const movedPart = (x: { share: number; was: number | null }, rough: boolean, before: boolean): Cell => (rough || before ? NONE : sharePoints(x));
 /** Why some parts are not exact. */
 export const ROUGH = '~ means about. Too few private companies sell this to show exact figures.';
+/** Why the change is missing where only the month before is in tenths. */
+export const ROUGH_BEFORE = 'No change is shown where too few private companies sold the product the month before.';
 /** A company's part of the units sold of each product it sold in the last closed month. */
 function ShareTable({ v, c, low }: { v: PlayerView; c: Company; low?: boolean }) {
-  const rows = Object.entries(c.unitShare ?? {}), own = c.id === v.me.company.id, rough = (id: string): boolean => isRough(v, id, own);
+  const rows = Object.entries(c.unitShare ?? {}), own = c.id === v.me.company.id, rough = (id: string): boolean => isRough(v, id, own), before = (id: string): boolean => wasRough(v, id, own);
   if (!rows.length) return <p className="pad sub" style={{ margin: 0 }}>{c.unitShare ? 'It sold nothing that month.' : notYet(v)}</p>;
   return <>
-    <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partOf(x.share, rough(id)), movedPart(x, rough(id), wasRough(v, id, own))]} />)}</Table>
+    <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partOf(x.share, rough(id)), movedPart(x, rough(id), before(id))]} />)}</Table>
     {rows.some(([id]) => rough(id)) && <p className="pad sub" style={{ margin: 0 }}>~ means about. Too few private companies sell {rows.length === 1 ? 'this' : 'such a product'} to show exact figures.</p>}
+    {rows.some(([id]) => !rough(id) && before(id)) && <p className="pad sub" style={{ margin: 0 }}>{ROUGH_BEFORE}</p>}
   </>;
 }
 
@@ -302,7 +305,7 @@ function Private({ v, c }: { v: PlayerView; c: Company }) {
     <>
       <Strip cells={[
         ['Industry', c.industry ? shortIndustry(c.industry) : 'none yet', c.unitShare ? many(Object.keys(c.unitShare).length, 'product') : ''], ['Age', c.ageWeeks === null ? '–' : `${c.ageWeeks} wk`, c.ageWeeks === null ? '' : `since ${monthYear(v.tick - c.ageWeeks + 1)}`],
-        mine ? ['City', city ?? 'none yet', 'home city'] : c.rating ? ['Rating', c.rating.grade, 'has bonds', '', gradeTone(c.rating.grade)] : ['Books', 'Hidden', 'not published'], ['Shares', 'Private', 'not listed'],
+        mine ? ['City', city ?? 'none yet', 'home city'] : c.rating ? ['Rating', c.rating.grade, 'has bonds', '', gradeTone(c.rating.grade)] : ['Books', 'Hidden', 'not shown'], ['Shares', 'Private', 'not listed'],
       ]} />
       <div className="body">
         {mine && <>{c.unitShare ? <Head title="Market share" toTick={lastClose(v)} /> : <Title text="Market share" />}<ShareTable v={v} c={c} /></>}

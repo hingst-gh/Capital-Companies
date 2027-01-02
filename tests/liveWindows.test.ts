@@ -338,7 +338,7 @@ describe('the consequences, from the real previews', () => {
     for (const [lost, resets] of [[0, 0], [500_000_00, 0], [700_000_00, 1]]) {
       const s = E.newGame(1, { rivals: false }); s.personal.cash = 0; if (lost) E.post(s.ledger, { disposal: lost, cash: -lost }, s.cf, 'operating');
       if (resets) { expect(E.resetCompany(s)).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s); E.post(s.ledger, { disposal: s.ledger.cash, cash: -s.ledger.cash }, s.cf, 'operating'); s.personal.cash = 0; }
-      const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); const given = C.wipeGrant(p); expect(given).toBe(p.reserve.now - p.reserve.after); expect(line(items, 'Government grant for the new start')).toBe(usd(given));
+      const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p.grant).toBe(p.reserve.now - p.reserve.after); expect(line(items, 'Government grant for the new start')).toBe(usd(p.grant)); expect(line(C.wipeLines({ ...p, grant: 123_00 }), 'Government grant for the new start')).toBe('$123');
       expect(text(items).includes('not full yet')).toBe(!!resets);
     }
     expect(text(C.wipeLines(null))).toBe('Leaves the game with you, in all: –\nGovernment grant for the new start: –');
@@ -349,6 +349,8 @@ describe('the consequences, from the real previews', () => {
     const o = (id: number, name: string): Order => ({ id, name, args: {}, status: 'queued', week: 3 }) as Order, close = o(7, 'resetCompany'), all = { fresh: true, refused: [], orders: [o(5, 'borrow'), close] as Order[] };
     const said = C.startText(close, all, x); expect(said).toBe(`Government grant for the new company: ${usd(p.grant)}. Left in your grant reserve: ${usd(p.reserve.after)}, full again in ${realTime(p.reserve.fullInAfter)}.`);
     for (const [who, how] of [[all.orders[0], all], [close, { ...all, fresh: false }], [close, { ...all, refused: [{ id: 7, name: 'resetCompany', reason: 'No' }] }]] as const) expect(C.startText(who, how as never, x)).toBeNull();
+    // One that would be refused does not hide the one that counts.
+    expect(C.startText(close, { ...all, orders: [close, o(9, 'wipeAccount')], refused: [{ id: 9, name: 'wipeAccount', reason: 'No' }] } as never, x)).toBe(said);
     const erased = E.cloneWorld(s), q = serve(s, preview('wipe', {})); expect(E.wipeAccount(erased, { confirmName: q.company })).toBeNull();
     const wipe = o(8, 'wipeAccount'); expect(C.startText(wipe, { ...all, orders: [wipe] }, plain(playerView(erased)))).toBe(`Left in your grant reserve: ${usd(q.reserve.after)}, full again in ${realTime(q.reserve.fullInAfter)}.`);
   });

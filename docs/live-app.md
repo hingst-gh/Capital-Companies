@@ -333,7 +333,7 @@ freight and the quick start.
   (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
   `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
 - **Starting again.** The last checks before a reset and a wipe list the government grant, what stays in the player's grant reserve and when that is full again, in real time (`realTime` in `format.ts`: four weeks of the game
-  are a day). A grant that takes all there is before the reserve has filled up is explained. The preview `wipe` has no `grant`: the window takes what is given up off the start money. Once the order waits, ME > RESET and the order lists say the same (`startText`).
+  are a day). A grant that takes all there is before the reserve has filled up is explained. The amount is `grant` of the preview `reset` or `wipe`. While a close or a wipe waits, the preview `reset` has the refusal the order would get; the erase window says itself that a wipe waits, as the preview then speaks of the next one. Once the order waits, ME > RESET and the order lists say the same (`startText`).
   The view then already belongs to the next company, so the grant is `wealth.grantOwed` and what is left is `closing.reserve.now`.
 - **Tax owed** stays in cash when owners are paid: the dividend and buyback windows list it (`taxOwed`) under the cash left.
 - **Taking out an upgrade** pays nothing. The window says $0 and shows cash, debt and what is left of the credit line, which shrinks as the upgrade is written off.
@@ -428,8 +428,8 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   sold, until the first month counted in full; that month has `was` null.
 - **What can be made, and room at ports** (`views/room.ts`): `cities[].capacity` of a product is null, and `cities[].terminals` of a kind have `companyRoom` and `companyUsed` null, `cityUsed` in quarters of `cityRoom` and `rough` true, where one or two
   companies are in the sum and one of them is private. Previews go by who asks: where the only other company in the sum is private, its part is in quarters and `rough` is true. That is `capacity` and `room` in `build.market`, `build.cities[]` and `buildList[]` (quarters of what
-  is wanted, at most all of it), and `companyRoom` in `terminal` (quarters of the city's own room, one at least), whose `use`, `fee`, `otherCosts`, `profit` and `roic` follow from that. The screens put "~" before these, or "little", "enough made" and "some".
-- **How the screens say it.** `partOf` and `movedPart` in `screens/Company.tsx` write every part of a market: "~60%" in tenths, "under 5%" for none of them, and a dash for the change when either month is in tenths.
+  is wanted, at most all of it), and `companyRoom` in `terminal` (quarters of the city's own room, one at least), whose `use`, `fee`, `otherCosts`, `profit` and `roic` follow from that. The screens put "~" before these, or "little", "enough made" and "some", and say once on each screen or window why (`ROUGH_MADE` in `physical.ts`, `ROUGH_PORTS` in `screens/Mkts.tsx`). No screen shows `cities[].capacity`.
+- **How the screens say it.** `partOf` and `movedPart` in `screens/Company.tsx` write every part of a market: "~60%" in tenths, "under 5%" for none of them, and a dash for the change when either month is in tenths, with a line under the table that says why (`ROUGH`, `ROUGH_BEFORE`).
   Both months have their own flag (`isRough`, `wasRough`). The company page reads our own company from `me.about` (`aboutOf`). In Source Now
   `upTo` puts "up to" before each limit (`upTo` in `physical.ts`) and "at least" before what is left. A lane without an `owner` reads "privately owned" and opens nothing.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.

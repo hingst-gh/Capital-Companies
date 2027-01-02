@@ -349,7 +349,6 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] A wipe starts with the money the player gives up, and the reserve adds what is missing to $700k; the record goes on with the new founder
 - [x] The reset and wipe windows show the grant, what is left and when the reserve is full again
 - [x] Live app: both windows, the waiting order and ME > RESET tell the grant, what is left and when the reserve is full again, in real days; the buyback window lists the tax owed, as the dividend window did
-- [ ] On the server the reserve is always full for a player with an account: `recallWipes` (`src/db/accounts.ts`) replaces `account` and drops `account.grants` whenever a world is read, in the tick job too
 - [x] Passing money to a friend before each reset: $30.9M a month before, at most about $0.26M a month with the reserve (`node scripts/grant-study.ts curve steady`)
 - [x] Old saves start with a full reserve, less a grant that is still in the company, counted from the week it was paid
 - [x] On the server the reserve is kept with the account (`game.accounts.grant_reserve`, migration 013). Before, every look at the world and every week forgot it, so each restart paid a full grant. `recallAccounts` puts it into the world, `writeWorld` writes it back
@@ -358,6 +357,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] A second CLOSE COMPANY is refused while one waits, as it would close the new company (`notAfter` in `src/server/orders/registry.ts`); the same after a wipe that waits
 - [x] A waiting order dies with the company it was given for (`game.orders.life`, migration 014, `Lives` in `src/db/orders.ts`): a takeover or a failure leaves the id of the company as it was, so a waiting close or wipe used to hit the next one (`tests/orphanOrders.test.ts`)
 - [x] The wipe preview has `grant`; the refusal of a dividend or buyback rounds the tax owed like the screens
+- [x] Live app, checked against a real server: the erase window shows the preview's `grant`; what the reset and erase windows foretell is what the tick pays; a close or wipe that waits turns both buttons off, with the reason
 
 ### Taxes that could be avoided around a reset (2027-01-01)
 - [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order (since stage 18: stops it at half); the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
@@ -607,6 +607,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] What a private company owns stays hidden (`rules.ts`, `tests/privacy.test.ts`): products, cities, home city, rating (but while it has bonds on offer or outstanding), market share and lanes without its name; its age runs on while its player is away; Source Now gives limits where the figures would tell a seller's stock
   - [x] Market share on the product's page: listed companies by name, all private ones in one row, in tenths while one or two of them sold it (`src/server/views/shares.ts`)
   - [x] What can be made in a city and the room of companies' ports are left out or in quarters where they would tell what one private company has (`src/server/views/room.ts`), and the month before has its own `roughBefore`
+  - [x] Live app: each screen with a "~" or a missing change says once why (MKTS, BUILD, the port and airfield window, the company page), and the help says so too
   - [x] The live screens and the help say what is hidden or a limit: parts in tenths, our own figures from `me.about`, "up to" in Source Now, private companies and lanes (`src/live/screens/Company.tsx`, `tests/liveScreens.test.ts`, `tests/liveBuild.test.ts`)
   - [x] Market share by product as of the last closed month, for every company: each month end keeps what a company sold of each product (`Snapshot.sales`, `tests/monthSales.test.ts`), and computer-run companies keep 15 month ends (`K.rivalCloses`), so the company page has the year before too
 - [x] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)

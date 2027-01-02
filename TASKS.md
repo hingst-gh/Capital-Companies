@@ -39,7 +39,7 @@ Finance
 Live game
 - Cloud hosting. The image and the instructions exist (`docs/deploy.md`), but this repository records no live deployment.
 - Google's own mark on the sign-in button.
-- Android and iOS apps, leaderboards and payments.
+- Android and iOS apps and payments.
 
 The smaller open points are the unchecked boxes in the sections below.
 
@@ -718,6 +718,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
   - Later: done: last line of "Live operations".
 
+## Luxury as quality (`careOf` and `qualitySlopeOf` in `src/data/retail.ts`, `tests/households.test.ts`)
+- [x] Demand by wealth and quality: the prestige number of each product is gone. Each need is split in the basket's own shares, the worth of quality depends only on who buys (`K.qualitySlope`), and how much it counts grows with a household's wealth (`K.qualityCare`), for goods (`shopAround`) and now for services too, by income group (`shopForService`)
+- [ ] Recalibrate `src/data/rivalReturns.ts` after it (`npm run gen:returns`): services sold to households are the furthest off
+- [ ] Optional inputs that raise quality (piece 5b)
+- [ ] One apparel product in place of two (piece 5c)
+
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise
 - [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders
@@ -770,6 +776,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] MKTS, PRICES: the column "We bought" from 1440 px, and a line with the change in the product's panel (`me.products[].boughtShare`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
 - [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
+- [x] MKTS, RANKS: leaderboards by wealth, sales, return, growth and research, with a company's places next to ours (`src/live/screens/Ranks.tsx`, `src/live/ranks.ts`, `tests/liveRanks.test.ts`)
+- [x] `GET /ranks` on the server, with its types in `src/shared/api.ts` (`src/server/views/ranks.ts`, `RANKS` in `rules.ts`, `tests/ranks.test.ts`, `tests/privacy.test.ts`)
+- [ ] Leaderboards: whether private companies of other players stay off the boards of companies, or show their place without the figure (`RANKS` in `src/server/views/rules.ts`; they stay off for now)
 - [x] What needs the player leads to its place from the desk, as from the Brief (`src/live/notice.ts`)
 
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
@@ -826,6 +835,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build list in both apps: building types are closed until opened and stay as left (`buildOpen`), with the lowest capex and best return of each; a search at the bottom finds the building for a product (`searched`, `useTypes`, `ListSearch` in `src/switching/parts.tsx`)
 - [x] Machines on the market (`src/engine/usedMachines.ts`, `tests/usedMachines.test.ts`): `listMachines` offers a building's most worn machines to every player's buildings at the market price for their quality, `unlistMachines` takes them back into any building of ours with room, `sellListedNow` and `sellMachine` with a count sell at 30% less at once; a COO note offers that after 13 weeks; window "Sell machines" and block "Listed machines" in both apps, with their help
 - [x] Upgrade "Dedicated line" (`dedicatedLine` in `src/data/features.ts`): 5% fewer work hours for a share of the shell that depends on the building type (`costShareOf`: crop farm 5%; store, food service, warehouse and office 18%; the rest 8%), and no change to another specialization until the works to take it out are over; not for mines and wells, one-specialization types or computer-run companies. Payback before tax 3.9 to 5.0 years in every building type
+- [x] Specializations of several products (`GROUPS` in `src/data/shells.ts`, Drenin's grouping of 2027-01-02): 26 groups, which can span building types. A free change needs the same specialization and the same building type. Shown in the window "Change product", on the build window (`SpecializationNote`) and in the help; `specializationOf` is the one place to ask
+- [ ] An upgrade of a lab for products of one field: take one specialization as the field
 
 ## Research (`src/engine/research.ts`, `tests/research.test.ts`)
 - [x] Research as a part of every product's quality (`withResearch`, weight by complexity in `K.research`): levels measured against the active company furthest ahead (`settleResearch`), kept through a freeze and capped on return, higher of the two at a takeover, dropped with a company that ends; save 18, own research only in the views, a line on the page of a building in both apps. At this step nothing earned research, so play was unchanged, to the byte
@@ -847,5 +858,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at
+- [x] The charge goes by specializations that span building types (`rangeLoad`): a building type that shares one with the rest weighs like a specialization, a product and its own ingredient inside one weigh like two specializations (`ownChainSteps`), and a company whose products share none pays what it did
 - [x] Each production step after the second costs more than the one before (`K.cuFurtherStepRise`, `furtherStepLoad`), so a whole chain on a new founder's first day runs over the cap and is no longer the best opening; nothing is locked
 - [x] Playtest option `TARGET` (share of the cap to run at) in `npm run playtest:reset`: coasting, at the cap and well over it, for a new and a rich founder

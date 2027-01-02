@@ -88,6 +88,8 @@ describe('what the pages say', () => {
     expect(dom('InvalidStateError')).toMatch(/already/);
     expect(dom('SecurityError')).toBe('This device could not do that. Use your email address.');
     expect(sayDoor(new Error('x is undefined'))).toBe('Something went wrong in the app. Try again.');
+    // Where an emailed code is not a way in, the advice to use one is left out.
+    for (const e of [new LiveError('passkey_refused' as never, 'x'), new DOMException('x', 'NotAllowedError'), new DOMException('x', 'OperationError')]) expect(sayDoor(e, false)).not.toMatch(/email/i);
   });
   it('does not send somebody who is signed in to their email when adding a fingerprint fails', () => {
     const add = (code: string) => sayAdd(new LiveError(code as never, 'From the server.'));

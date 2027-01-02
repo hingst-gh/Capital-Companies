@@ -596,6 +596,7 @@ describe('standing still', () => {
       expect(Math.abs(paid(s) / paid(twin) - 1)).toBeLessThan(0.03);
       sums[0] += own(s); sums[1] += own(twin);
     }
+    // Measured 2027-01-02: the totals differ by 1.6%. All of it is one season (about weeks 36 to 47) in which the player's airfield carries an eighth less traffic in the frozen world than in its twin, because shippers route differently once the two worlds have drifted; before and after, the weekly fees agree within 0.1%. Fees follow traffic, so nothing is lost.
     expect(Math.abs(sums[0] / sums[1] - 1)).toBeLessThan(0.03);
     expect(E.lanesOf(s).length + E.terminalsOf(s).length).toBe(3);
     expect(E.terminalsOf(s).every((t) => (t.last?.wages ?? 0) > 0)).toBe(true);

@@ -46,7 +46,7 @@ Both have the same five main tabs:
 | :--- | :--- |
 | **BRIEF** | The home screen: what needs attention, most serious first, and the company's key figures. |
 | **OPS** | SITES, COMPARE, BUILD, LAND, PRICES, STOCK and TEAM (the executives). Each building has a page of its own. |
-| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS and FREIGHT. |
+| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS, FREIGHT and RANKS. |
 | **FIN** | IS (income statement), BS (balance sheet), CF (cash flow), FUNDING and TAX. |
 | **ME** | The founder's own side: WEALTH, INVEST, SKILLS and RESET. |
 
@@ -249,6 +249,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 **Prices**
 
+- Better quality is worth a higher price. How much higher depends on who buys the product, households or companies, and not on the product itself.
 - Market prices follow what goods really sold for, adjusted to a standard quality. Goods have one market price across the world. Services are priced city by city.
 - Goods that no computer-run company makes are priced against imports.
 - The **outside book** is a buyer from outside the world. It takes only business goods, never household goods, and only those that no computer-run company makes or that no company in the world uses.
@@ -268,7 +269,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 8. **Buying and production.** Each company in turn runs its buildings, those earliest in the supply chain first. A building buys inputs and machines, makes its product, wears its machines, and carries out upkeep and soil care.
 9. **Shelves and advertising.** Stores restock. Goods that are short are shared among them. Ad campaigns are bought.
 10. **The ground.** The odds of finding minerals move with how much has been dug and searched for.
-11. **Households shop**, for goods and then for services.
+11. **Households shop**, for goods and then for services. In each city the best-off group shops first.
 12. **The government buys** from what companies still have to sell.
 13. **Services between companies** are matched, and the outside book takes what it may.
 14. **Freight money** reaches the carriers.
@@ -283,26 +284,27 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ### Buildings
 
 - A company can build any type of building in any city and in any of its districts. The price covers the shell, and the land if it is bought. Machines are bought separately once the building stands, and the build screen orders a normal set unless the player says otherwise.
-- Before building, a preview estimates what the new site would earn a week once it is full. Companies share their orders for a service among all makers at the going price, so while a site of ours that sells such a service is being built or still filling up, one more is credited only with the customers it would add.
+- Before building, a preview estimates what the new site would earn a week once it is full. Companies share their orders for a service among all makers at the going price, so while a site of ours that sells such a service is being built or still filling up, one more is credited only with the customers it would add. A service sold to households is credited with no more than the share of a city's spending on it that one company may take. A store's preview counts on the other stores in the city having their usual goods, also in a week when the makers have sold out.
 - Buildings can be enlarged level by level, with no highest level. Output grows in step with the level and the cost grows faster. Each further building the company owns costs more to put up.
 - Building, enlarging and automating all take weeks.
 - **Changed:** there are no shifts. The player sets the crew as a share of the normal crew. Too few or too many both work less well for each Employee.
 - Pay follows one of three stances: budget, standard or elite.
 - Automation has a limited number of levels, and each cuts the hours of work a unit takes.
-- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats. An upgrade costs a share of the building it goes into, and what a Dedicated line costs depends on the building type: 5% for a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% for the rest.
+- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats. An upgrade costs a share of the building it goes into, and what a Dedicated line costs depends on the building type: 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% for the rest.
 
 ### Changing what a building makes
 
-- **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Three levels decide what that takes: the building type, the specialization inside it, and the product ([src/data/shells.ts](../src/data/shells.ts)). Today every product is a specialization of its own.
-- Inside one specialization a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
-- A building can never change to a product of another building type. The player has to sell it and build a new one.
+- **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Two things decide what that takes: the building type and the specialization of each product ([src/data/shells.ts](../src/data/shells.ts)).
+- A **specialization** is a trade that holds several related products, such as Food processing, Road vehicles or Digital services. There are 26 of them, grouped by Drenin on 2027-01-02, and the products in none of them each stand alone. A specialization can span several types of building: Animal products holds the dairy farm, the ranch and the fishery.
+- Between products of the same specialization and the same building type a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
+- A building can never change to a product of another building type, not even inside its specialization. The player has to sell it and build a new one.
 - The machines stay, because all products of a building type run on the same kind of machine. They may be too few or more than enough for the new product.
 - The building keeps what it is worth and not its level, so it can come out larger or smaller. Where even the first level costs more for the new product, the player pays the difference as building work. Land it lacks is taken in the same district, bought or rented like the land it has.
-- Upgrades that do not fit the new product are taken out and written off. A service that moves to another specialization has to win its customers again from the start.
+- Upgrades that do not fit the new product are taken out and written off. A service that moves to another specialization has to win its customers again from the start. Inside its specialization, as from a café to a restaurant, it keeps them.
 - A crop farm can change only while no crop is in the ground, such as in the week its harvest comes in. Mines, wells, quarries, forests and fisheries cannot change, because nobody knows of a deposit of anything else under them. The player surveys land for the other product and builds there.
 - Buildings that came with a takeover and are run as one block cannot be changed. Computer-run companies never change a building: they sell and build.
 - The player picks the product and the way in a "Change product" window on the building's page, which shows the cost, what is lost and the expected return first. The build list is grouped by building type. Each type is closed until the player opens it, shows the lowest capex and the best return among its products, and stays as the player left it. A search at the bottom of the list finds a product, a building or a building type by part of its name.
-- The "Dedicated line" upgrade takes one slot and costs a share of the building that depends on its type: 5% on a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% elsewhere, so that it earns its cost back in about 4 to 5 years everywhere. The crew then needs 5% fewer work hours. While it is in, being installed or being taken out, the building cannot change to another specialization. Changes inside its specialization stay free. Mines and wells, building types with one specialization and computer-run companies cannot have it.
+- The "Dedicated line" upgrade takes one slot and costs a share of the building that depends on its type: 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% elsewhere, so that it earns its cost back in about 4 to 5 years everywhere. The crew then needs 5% fewer work hours. While it is in, being installed or being taken out, the building cannot change to another specialization. Changes inside its specialization stay free. Mines and wells, building types with one specialization, such as crop farms and food plants, and computer-run companies cannot have it.
 - Machines can be taken out of a building and listed on the market at the full price for their quality, where other players' buildings, or the seller's own, buy them like any other offer. Listed machines do not wear. They can be taken back into a building or sold at once to a dealer for 30% less. After 13 weeks unsold, a COO note on the BRIEF offers that sale. Computer-run companies neither list nor buy them.
 
 ### Machines
@@ -380,7 +382,9 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 - There are five classes: General workers, Skilled workers, Degreed workers, Jobless, and Company owners. Workers live on wages, the jobless on a benefit, and owners on what the investor pool pays out.
 - Spending goes to needs first, then comfort, then extras. Richer households save more. Part of that saving becomes the money of the investor pool ([section 14](#14-credit-bonds-shares-takeovers-and-bankruptcy)).
-- Shoppers weigh price against quality according to what they can afford, and above a certain price they do not buy. Location, staff skill and advertising also count.
+- Every household splits a need over its products in the same shares, whatever its income. Advertising can shift those shares.
+- **Changed:** richer households prefer higher quality inside every product and service. Shoppers weigh price against quality, and how much quality counts grows with a household's income over the local cost of survival: the jobless look at the price first, general workers weigh the two about evenly, and skilled workers, degreed workers and owners look for quality. No product has a prestige number of its own.
+- Above a certain price shoppers do not buy. How far a price may go over the going one still differs by product. Location, staff skill and advertising also count.
 
 **Government buying** (**Changed**, [src/data/government.ts](../src/data/government.ts))
 
@@ -390,7 +394,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ## 13. Complexity and overhead
 
 - Every company has a **Complexity** load. Its three parts match the founder's three spans: workforce, footprint (sites and cities) and vertical (steps of a supply chain and range of products).
-- Further buildings of a type the company already runs add less than new types do. A further product adds a little, a further specialization more, and a further type of building a good deal. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it. A lab adds to the workforce and footprint parts like any building and nothing to the vertical part, since research is no step of a supply chain and no product.
+- Further buildings of a type the company already runs add less than new types do. A further product of a specialization and a building type the company already runs adds a little. A further specialization in a building type it runs adds more, and so does a further building type inside a specialization it runs. A type of building that shares no specialization with the rest adds a good deal. Making a product and its own ingredient inside one specialization is a step up the supply chain and adds as much as a further specialization. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it. A lab adds to the workforce and footprint parts like any building and nothing to the vertical part, since research is no step of a supply chain and no product.
 - The founder's spans set the cap. Under the cap, administrative overhead is normal or lower. Above it, overhead rises steeply and the work of every Employee counts for less.
 - Computer-run companies pay a flat rate of overhead instead.
 
@@ -486,13 +490,14 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Most changes to a company wait as orders for the next tick. At the announced cutoff the tick job closes the week, carries out the orders, resolves the tick and publishes the result in one database transaction. Players see either the whole old week or the whole new one.
 - If a week cannot be resolved or fails a check, it is held. Last week's world stays in place until the next try.
 - The few actions that happen at once ([section 3](#3-clock-and-cadence)) are applied between ticks.
-- **Who sees what.** Every company's name, products, cities and rating are public, and so are its shares of product markets once a month has closed. Full statements can be seen only for companies whose shares are public, up to the last closed month. Everything else about another player's company stays hidden.
+- **Who sees what.** Every company's name and industry are public. Its products, cities, rating and shares of product markets, and its full statements up to the last closed month, can be seen only when its shares are public. A private company shows its rating only while it has bonds on offer or outstanding. Everything else about another player's company stays hidden.
+- **Leaderboards** (MKTS, RANKS in the live app). Five boards compare the players' companies: the founder's personal wealth without the stake in their own company, sales over the last closed year, return on equity over the same months, growth of sales from one closed quarter to the next, and the number of products a company leads in research. Companies run by the computer and frozen companies are on none of them. Wealth and research are as of the last finished week, the other three as of the last closed month. Players see their own row exactly, and the figures of listed companies. Private companies of other players are not ranked on the four boards of companies, and nothing tells that one was left out; the owner of a private company sees where it would stand among the listed ones. The wealth board has everybody, with the wealth of others rounded. There are no rewards for a place, and nothing is forecast.
 - Players sign in with a code sent by email, with Google, or with a passkey.
 - The live app works on phones and has a wider layout for desktop screens.
 - An operator has command line tools for saved copies, resets and rebalancing.
 - The sandbox and the server use the same engine, so the same rules apply in both, apart from the freeze.
 
-**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards, payments and native phone apps are not built.
+**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards are built in the live app; the sandbox has none. Payments and native phone apps are not built.
 
 More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools.md](operator-tools.md).
 
@@ -572,7 +577,7 @@ No code carries out the items below. Where something else does part of the job, 
 | Executive salary | The founder drawing a salary from the company | Dividends, share sales and the reset settlement |
 | Shareholder votes and proxies | Votes attached to shares, with automatic voting for absent holders | No votes; holding more than half of a company forces a takeover |
 | Seasonal shopping | Household demand for goods rising and falling with the season | Seasons move power demand and crops only |
-| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households lean toward prestige products |
+| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households look for quality in every product |
 | Cost of capital and property cash flow figures | WACC and FFO among the diagnostics | Return on capital, margins and debt cover |
 | Ownership register search | Searching who owns how much of every listed company | Each listed company's page, with its founder's stake |
 | Automatic play in the sandbox | A clock that runs by itself at a chosen speed | Buttons that advance 1, 4, 12 or 48 weeks |

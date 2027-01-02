@@ -100,8 +100,11 @@ describe('what each kind of growth weighs', () => {
     const two = footprint(['F18', 'F18']);
     expect(two.footprint - one.footprint).toBeCloseTo(K.cuPerSite * K.cuSiteRepeat, 9);
     expect(two.vertical).toBe(0);
-    // A restaurant is another product of the same kind as a cafe, in the same industry.
-    const sameKind = footprint(['F18', 'F19']);
+    // A restaurant is another product of the specialization a cafe belongs to, and weighs the least of all.
+    const sameSpecialization = footprint(['F18', 'F19']);
+    expect(sameSpecialization.vertical).toBeCloseTo(K.cuPerExtraProduct, 9);
+    // Steel and plastics come out of one type of plant and belong to two specializations.
+    const sameKind = footprint(['M4', 'M6']);
     expect(sameKind.vertical).toBeCloseTo(K.cuPerExtraSpecialization, 9);
     expect(sameKind.footprint).toBeCloseTo(2 * K.cuPerSite, 9);
     // A roastery supplying the cafe is a further step of the chain, still in the same industry.

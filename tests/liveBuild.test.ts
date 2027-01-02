@@ -112,7 +112,7 @@ describe('a new building', () => {
     // A city other than the chosen one can be the one that is not exact: the table shows it, so the text says why.
     const other = { ...maker, cities: maker.cities.map((c, n) => ({ ...c, rough: n === 1 })) }; expect(P.demandText(other, name)).toContain(P.ROUGH_MADE); expect(P.demandText({ ...maker, market: { ...maker.market, rough: false }, cities: maker.cities.map((c) => ({ ...c, rough: false })) }, name)).not.toContain('~');
     expect(shop.market.local ? P.demandText(shop, name) : `sells only to households in ${name}`).toContain(`households in ${name}`);
-    expect([P.supplyText(0.3), P.supplyText(-0.4), P.supplyText(0), P.supplyText(null)]).toEqual(['30% short', '40% over', 'in balance', '–']);
+    expect([P.supplyAbout(null, true), P.supplyAbout(null, false)]).toEqual(['not known', '–']); expect([P.supplyText(0.3), P.supplyText(-0.4), P.supplyText(0), P.supplyText(null)]).toEqual(['30% short', '40% over', 'in balance', '–']);
   });
   it('goes on a plot surveyed for it, never by itself on one surveyed for something else', () => {
     const empty = emptyPlots(v); expect(empty.length).toBeGreaterThan(0);
@@ -382,7 +382,7 @@ describe('starting over', () => {
   it('lists what goes, and wants the name letter for letter', () => {
     const p = serve(rich, preview('wipe', {})), steps = P.wipeSteps(p); expect(steps).toHaveLength(4); expect(steps.flat().join(' ')).not.toMatch(/NaN|undefined|null|–|!/);
     expect(p.refusal).toBeNull(); expect(P.wipeMissing(p, '')).toMatch(/^Type the name/); expect(P.wipeMissing(p, p.company.toLowerCase())).toMatch(/not the name/); expect(P.wipeMissing(p, p.company)).toBeNull();
-    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills'); expect(html).not.toContain('Allowed only once'); expect(P.wipeLimit(p)).toMatch(/^Allowed only once in \d+ weeks\./); expect(P.wipeLimit(p)).toContain(` ${p.weeksBetweenWipes} weeks.`);
-    expect(P.wipeLimit({ ...p, wait: 0 })).not.toContain('again in'); expect(P.wipeLimit({ ...p, wait: 7 })).toContain('It can be done again in 7 weeks.');
+    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills'); expect(html).not.toContain('Allowed only once'); expect(p.weeksBetweenWipes).toBe(120); expect(P.wipeLimit(p)).toBe('Allowed only once in about 30 days.'); expect(P.wipeLimit({ ...p, wait: 7 })).toBe(P.wipeLimit(p));
+    expect(steps[3][0]).toBe('You start as a new founder'); expect(P.wipeSteps({ ...p, short: 1 })[3][0]).toBe('You start as a new founder, once it is possible');
   });
 });

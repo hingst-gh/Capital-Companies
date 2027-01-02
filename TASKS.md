@@ -791,6 +791,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Requests and trades on a copy that shares every company they do not touch (`tryOn`), the same to the byte as a full copy and a full write (`tests/sealedWorld.test.ts`), and `--arrive` in the load test
 - [x] The server and the operator's commands start only on a database that has had exactly the migrations they come with, and `GET /ready` says so too; the tick job refuses one that is behind (`migrationRefusal` in `src/db/migrate.ts`)
 - [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
+- [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
+- [ ] The owner runs the scripts and approves the first deployment
 - [ ] Put it in the cloud
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)

@@ -3,6 +3,8 @@
 This guide is for whoever will put the game server, its weekly tick job and its database online. It describes code that exists and has been run on one machine only, and a plan for
 running it on Google Cloud. **Nothing has been created in the cloud yet, and the game is not live.**
 
+**The steps to set up the cloud project and to deploy are in [`docs/cloud-setup.md`](cloud-setup.md)**, with the scripts in `scripts/cloud` and the deployment in `.github/workflows/deploy.yml`. This guide says what they have to do, and why.
+
 Words in `<angle brackets>` are placeholders. This repository is public, so apart from the public address of the game, real names, addresses and keys never go in it.
 
 - [Decisions and plans](#decisions-and-plans) · [Not done yet](#not-done-yet) · [The image](#the-image) · [Settings](#settings) · [Sending email](#sending-email) · [Database](#database)
@@ -26,7 +28,7 @@ These are choices for later. None of them has been carried out.
 - **Hosting the page.** `VITE_API=https://<server address> npm run build:live` makes the live app as one file, `dist-live/live.html`. Neither the image nor the server serves it, and where it will be hosted is not settled.
 - **Keeping the copies from before each week.** The tick job writes them to `SNAPSHOT_DIR`, and a container forgets its files when it ends. Mount a bucket
   there, or rely on the database's own backups and `copy save` (`docs/operator-tools.md`).
-- **Alerts, database backups and connecting the domain.** They are set up at the host, and nothing in this repository does it.
+- **Alerts and connecting the domain.** They are set up at the host, and nothing in this repository does it. Daily database backups and a budget alert come with `scripts/cloud/create-test-stack.sh`, which has not been run yet.
 
 ## The image
 
@@ -124,7 +126,8 @@ That is 21 of 25, and Postgres keeps 3 back for its own administrator. So do not
 2. Run the migrations as a one-off job with the image, and again before each new version that has new files in `src/db/migrations`. Running them twice does no harm. The server compares
    `public.schema_migrations` with the files it comes with: it does not start when one of them has not run, or when one has run that it does not know, and says which. The operator's commands do the same.
    The tick job refuses only when one has not run, so that the old job can resolve a week between the migrations of a new version and its own image.
-3. Make the world, once: run the tick job with `--new --now`. It makes world 1 and resolves its first week at once. The server does not start without a world.
+3. Make the world, once: run the tick job with `--new --now`. It makes world 1 and resolves its first week at once. The server does not start without a world. The deployment from GitHub runs it with `--new` alone: the first
+   week then ends with the timetable, and doing it twice by mistake ends no week early.
 4. Create the service, then the job and its schedule.
 
 For a new version: migrations, then the tick job's image, then the service, and not in the quarter of an hour before a week ends.

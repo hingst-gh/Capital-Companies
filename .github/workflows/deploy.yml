@@ -1,0 +1,157 @@
+# Deploys the game server to Google Cloud. docs/cloud-setup.md says how to set it up and why a fork or a pull request cannot use it.
+#
+# It starts by hand or when server files reach the default branch, never for a pull request. It waits for the owner's approval (the environment
+# `production`) and then signs in to Google without a stored key. It does nothing at all until the repository variable DEPLOY_REPOSITORY_ID holds
+# the number of this repository. The logs of a public repository are public, so everything that names the cloud project is a secret and masked.
+name: Deploy the server
+
+on:
+  workflow_dispatch:
+    inputs:
+      make_world:
+        description: Make the world if there is none (first deployment). Harmless when there is one
+        type: boolean
+        default: false
+  push:
+    # The default branch. `if` below checks it again, and Google's rule once more.
+    branches: [claude/project-thread-kybr09]
+    # What goes into the image (Dockerfile)
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - package-lock.json
+      - LICENSE
+      - THIRD-PARTY-NOTICES.md
+      - scripts/db-migrate.ts
+      - src/data/**
+      - src/engine/**
+      - src/ops/**
+      - src/db/**
+      - src/server/**
+
+permissions: {}
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # A fork does not get the variable, so this is false there.
+    if: >-
+      github.repository_id == vars.DEPLOY_REPOSITORY_ID
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ secrets.GCP_PROJECT_ID }}
+      REGION: ${{ secrets.GCP_REGION }}
+      # The names in scripts/cloud/lib.sh
+      SERVICE: game-server
+      TICK_JOB: game-tick
+      MIGRATE_JOB: game-migrate
+      CLOUDSDK_CORE_DISABLE_PROMPTS: '1'
+      CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API: 'false'
+    steps:
+      - name: Check the settings, and keep the number of the project out of the log
+        env:
+          PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+        run: |
+          for name in PROJECT REGION PROVIDER ALLOWED_ORIGIN EMAIL_FROM; do
+            if [ -z "${!name}" ]; then echo "::error::The environment production has no value for $name. See docs/cloud-setup.md"; exit 1; fi
+          done
+          number=${PROVIDER#projects/}
+          echo "::add-mask::${number%%/*}"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Before signing in, so that nothing that runs during the build can reach a Google credential
+      - name: Build the image
+        run: |
+          image="$REGION-docker.pkg.dev/$PROJECT/game/server:$GITHUB_SHA"
+          docker build --build-arg "ENGINE_SHA=$GITHUB_SHA" --tag "$image" .
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      # The weekly job starts ten minutes before 0, 6, 12 and 18 o'clock UTC. Nothing is changed from 25 minutes before the hour to 5 after it.
+      - name: Keep clear of the end of a week
+        run: |
+          minute=$(( $(date -u +%s) / 60 % 360 ))
+          if [ "$minute" -ge 335 ]; then wait=$(( 365 - minute )); elif [ "$minute" -lt 5 ]; then wait=$(( 5 - minute )); else wait=0; fi
+          echo "Waiting $wait minutes"
+          sleep "$(( wait * 60 ))"
+
+      - name: Sign in to Google Cloud without a key
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: 594.0.0
+
+      - name: Push the image
+        run: |
+          gcloud auth print-access-token | docker login --username oauth2accesstoken --password-stdin "https://$REGION-docker.pkg.dev"
+          docker push --quiet "$IMAGE"
+          # From here on by its digest, so that all three run exactly what was built
+          echo "IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_ENV"
+
+      # Before the new tick job and the new server: both refuse a database that is behind them. The old tick job goes on with one that is ahead.
+      - name: Bring the database up to date
+        run: |
+          gcloud run jobs update "$MIGRATE_JOB" --project="$PROJECT" --region="$REGION" --image="$IMAGE" --command=node --args=scripts/db-migrate.ts \
+            --set-secrets=DATABASE_URL=database-url:latest --set-cloudsql-instances="$PROJECT:$REGION:game-db" --cpu=1 --memory=512Mi --max-retries=0 --task-timeout=10m
+          gcloud run jobs execute "$MIGRATE_JOB" --project="$PROJECT" --region="$REGION" --wait
+
+      - name: Give the tick job the new image
+        run: |
+          gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --image="$IMAGE" --command=node --args=src/server/tick/main.ts \
+            --set-secrets=DATABASE_URL=database-url:latest --set-cloudsql-instances="$PROJECT:$REGION:game-db" --cpu=1 --memory=512Mi --max-retries=3 --task-timeout=30m
+
+      # Without `--now`, which would end the open week of a world that is there already
+      - name: Make the world
+        if: inputs.make_world
+        run: gcloud run jobs execute "$TICK_JOB" --project="$PROJECT" --region="$REGION" --args=src/server/tick/main.ts,--new --wait
+
+      - name: Deploy the server
+        env:
+          ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+          API_ADDRESS: ${{ vars.API_ADDRESS }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
+          COOKIE_DOMAIN: ${{ vars.COOKIE_DOMAIN }}
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(status.url)')
+          echo "::add-mask::$url"
+          echo "URL=$url" >> "$GITHUB_ENV"
+          # ^|^ makes | the separator, as a value may have a comma
+          settings="^|^TRUSTED_PROXIES=1|DB_CONNECTIONS=8|ALLOWED_ORIGIN=$ALLOWED_ORIGIN|API_ADDRESS=${API_ADDRESS:-$url}|EMAIL_FROM=$EMAIL_FROM"
+          for name in EMAIL_PROVIDER GOOGLE_CLIENT_ID PASSKEY_RP_ID COOKIE_DOMAIN; do
+            if [ -n "${!name}" ]; then settings+="|$name=${!name}"; fi
+          done
+          secrets=DATABASE_URL=database-url:latest,AUTH_SECRET=auth-secret:latest,EMAIL_API_KEY=email-api-key:latest
+          if [ -n "$GOOGLE_CLIENT_ID" ]; then secrets+=,GOOGLE_CLIENT_SECRET=google-client-secret:latest; fi
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" --image="$IMAGE" --port=8080 \
+            --set-env-vars="$settings" --set-secrets="$secrets" --set-cloudsql-instances="$PROJECT:$REGION:game-db" \
+            --cpu=1 --memory=1Gi --min-instances=0 --max-instances=1 --concurrency=250 --timeout=30 \
+            --startup-probe=httpGet.path=/ready,httpGet.port=8080,periodSeconds=5,timeoutSeconds=4,failureThreshold=24 \
+            --liveness-probe=httpGet.path=/health,httpGet.port=8080,periodSeconds=30,timeoutSeconds=5,failureThreshold=3
+
+      - name: Ask the server whether it is ready
+        run: |
+          answer=$(curl --fail-with-body --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors "$URL/ready")
+          echo "$answer"
+          [ "$answer" = ok ]

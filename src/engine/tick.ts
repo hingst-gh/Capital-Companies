@@ -1024,8 +1024,15 @@ function shopWithStore(s: GameState, store: ProductId, city: number, open: numbe
         const home = originsOf(c, id)[0] ?? 0, q = h?.quality ?? K.marketQuality;
         offers.push({ r, home, everywhere: true, unit: directUnitPrice(c, id, q, home), quality: q, relief: 0, reach: K.directReach, weight: 0, basis: 0, space: 0 });
       }
-      if (h) for (const x of shelves[r]) if (merchOf(x.store).includes(id))
+      if (h) { for (const x of shelves[r]) if (merchOf(x.store).includes(id))
         offers.push({ r, store: x.store, home: x.city, everywhere: shipsEverywhere(x.store), unit: shelfUnitPrice(c, id, x.store, x.city), quality: h.quality, relief: priceRelief(c, x.f), reach: 1, weight: 0, cap: x.cap, basis: 0, shelf: x, space: space(x.store) });
+      } else if (c.ai) {
+        // A computer-run store that is out of a good this week has it again once its makers do, so its shoppers are not ours to count on.
+        for (const x of shelves[r]) if (merchOf(x.store).includes(id)) {
+          const o = goodQuote(s, id, x.city);
+          if (o) offers.push({ r, store: x.store, home: x.city, everywhere: shipsEverywhere(x.store), unit: Math.round(o.unit), quality: o.quality, relief: priceRelief(c, x.f), reach: 1, weight: 0, cap: x.cap, basis: 0, shelf: x, space: space(x.store) });
+        }
+      }
     });
     const o = merchOf(store).includes(id) ? goodQuote(s, id, city) : null;
     if (o) {

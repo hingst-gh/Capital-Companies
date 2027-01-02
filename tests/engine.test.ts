@@ -291,7 +291,8 @@ describe('balance', () => {
     expect(all[all.length >> 1]).toBeLessThan(0.2);
   }, 400_000);
   it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
-    const start = {};
+    // A world in which a café's preview passes the bots' hurdle in time for a chain to grow. In world 1 it does not before the eighth year, and there is nothing to neglect.
+    const start = { seed: 2 };
     const manager = runBot('m', strategies.manager(true), 480, start);
     const spam = runBot('s', strategies.horizontal('F18'), 480, start);
     const neglect = runBot('n', strategies.neglect('F18'), 480, start);
@@ -299,7 +300,8 @@ describe('balance', () => {
     expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.15);
     expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);
     // A neglected machine keeps its hours but not its quality, and is bought again at full price when it breaks.
-    expect(neglect.netWorth[10]).toBeLessThan(spam.netWorth[10]);
+    for (const r of [spam, neglect]) expect(r.state.facilities.length).toBeGreaterThan(2);
+    expect(neglect.netWorth[10]).toBeLessThan(spam.netWorth[10] * 0.9);
     // Slow on purpose: it plays three ten-year companies, in a world that now runs every human company's weekly loop.
   }, 180_000);
   it('has the attentive player keep a store staffed: its trade follows its open shelf space', () => {
@@ -1241,7 +1243,7 @@ describe('retail stores', () => {
 
   it('previews a store by what its goods cost over the years, not by a week in which their makers have none left', () => {
     const s = newWorld(3);
-    advance(s, 60);
+    advance(s, 48);
     // Two companies make T8, and this week the import desk alone has any.
     expect(s.realmMakers!.T8).toBe(true);
     expect(inputOffers(s, 'T8', 0).filter((o) => o.left > 0).map((o) => o.kind)).toEqual(['import']);
@@ -1255,7 +1257,7 @@ describe('retail stores', () => {
 
   it('counts a good that could only be sold at a loss for nothing in a store\'s preview, as no store sells below cost', () => {
     const s = newWorld(3), g = 'T8' as const;
-    advance(s, 60);
+    advance(s, 48); // a week in which its makers have sold out
     const going = shelfGoing(s, g), made = goodMarginQuote(s, g, 0)!;
     // A maker's goods leave about the usual markup.
     expect(made / going).toBeGreaterThan(0.2); expect(made / going).toBeLessThan(0.35);
@@ -1271,9 +1273,9 @@ describe('retail stores', () => {
 
   it('previews a store by what shoppers would leave it, also where the stores that stand are full', () => {
     const s = newWorld(1), stores = () => s.rivals!.flatMap((c) => c.facilities.filter((f) => f.recipe === 'C5' && f.city === 2));
-    advance(s, 96);
+    advance(s, 108);
     const look = (x: GameState = s) => estimateOf(x, 'C5', 1, 100, true, 0, 2);
-    // Two companies have full stores here. The one that was built filled 65% of its shelves in its second year and earned nothing.
+    // Two companies have full stores here. One that was built filled 68% of its shelves in its second year and earned next to nothing.
     for (const f of stores()) expect(f.lastUtil).toBeGreaterThan(0.97);
     const full = look(), after = JSON.stringify(s);
     expect(full.roic).toBeLessThan(0.05); expect(full.roic).toBeGreaterThan(-0.06);
@@ -1429,8 +1431,8 @@ describe('services with spare capacity', () => {
     for (const x of run('K1', 0.5)) expect(x).toBeLessThan(0.2);
   });
   // A rich player in a world some weeks old, with a look at one more site of a service sold to companies.
-  const agency = (weeks: number, seed = 1) => {
-    const s = newGame(seed, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+  const agency = (weeks: number, seed = 1, spans?: number) => {
+    const s = newGame(seed, { personalCash: 900_000_000_00, injection: 800_000_000_00, spans });
     advance(s, weeks);
     const look = (id: ProductId = 'C1', x: GameState = s) => estimateOf(x, id, 1, 100, true, 0, 0);
     const open = (id: ProductId = 'C1') => { expect(build(s, id, 0)).toBeNull(); const f = s.facilities.at(-1)!; f.machineWant = Math.round(normalMachines(id, 1)); return f; };
@@ -1460,11 +1462,18 @@ describe('services with spare capacity', () => {
     expect(s.flows.C1!.sold / tunedRecipes().C1.capacityMilli).toBeGreaterThan(4.5);
   }, 60_000);
   it('sold to households: sites being built in a city count against another one there, and against none elsewhere', () => {
-    const { s } = agency(6), look = (c: number) => estimateOf(s, 'F18', 1, 100, true, 0, c), size = tunedRecipes().F18.capacityMilli;
+    // Managers enough for any number of sites, so that only the customers set a limit.
+    const { s } = agency(6, 1, 1000), look = (c: number) => estimateOf(s, 'F18', 1, 100, true, 0, c), size = tunedRecipes().F18.capacityMilli;
     const town = s.cities!.map((c) => c.id).reduce((a, b) => (s.econ![b].demand.F18! < s.econ![a].demand.F18! ? b : a)), city = s.cities!.find((c) => c.id !== town)!.id;
-    const room = Math.floor((s.econ![town].demand.F18! * K.baseSellShare) / size), elsewhere = look(city), first = look(town);
+    const elsewhere = look(city), first = look(town);
     expect(first.demandLimited).toBe(false);
-    for (let i = 0; i < room; i++) { expect(look(town).demandLimited, String(i)).toBe(false); expect(build(s, 'F18', town)).toBeNull(); }
+    let n = 0;
+    while (!look(town).demandLimited && n < 60) { expect(build(s, 'F18', town)).toBeNull(); n++; }
+    // What one company can sell in a city is a share of the money its households have for it: the sites built so far fit in that share, and one more would not.
+    const most = s.econ![town].budget.F18! * K.maxHouseholdShare, each = (size / 1000) * priceIn(s, 'F18', town) * qualityMult('F18', look(town).quality);
+    expect(n).toBeGreaterThan(5);
+    expect(n * each).toBeLessThanOrEqual(most);
+    expect((n + 1) * each).toBeGreaterThan(most);
     expect(look(town).demandLimited).toBe(true);
     expect(look(town).weeklyRevenue).toBeLessThan(first.weeklyRevenue);
     expect(look(city).weeklyRevenue).toBeCloseTo(elsewhere.weeklyRevenue, 6);

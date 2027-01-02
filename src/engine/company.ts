@@ -729,7 +729,9 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     // It cannot be shipped, so it sells only to this city's households, less what our sites there already make.
     let mine = 0;
     if (extraSite) for (const f of s.facilities) if (becomes(f) === recipe && (f.city ?? 0) === city && f !== site.replaces) mine += (f.buildTicksLeft > 0 || f.retool ? whenReady(f) : capacityOf(f, s.tick + 1)) / 1000;
-    const reach = Math.max(0, ((local.demand[recipe] ?? 0) * K.maxHouseholdShare * traffic) / 1000 - mine);
+    // One company gets at most this share of the money the city's households have for a service (`clearHouseholds`), which buys fewer units the better and dearer they are.
+    const unit = priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
+    const reach = Math.max(0, ((local.budget[recipe] ?? 0) * K.maxHouseholdShare * traffic) / unit - mine);
     if (reach < units) { units = reach; demandLimited = true; }
   }
   if (extraSite && !t.def.storable && !lab) {

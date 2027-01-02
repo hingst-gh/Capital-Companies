@@ -2095,13 +2095,14 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     qualityWeights: { input: 0.30, machinery: 0.15, labor: 0.55 },
   },
 
+  // Not a good: a lab's work is research on another product (`isLab`), and nothing of it is stocked or sold.
   T14: {
     id: 'T14',
-    name: 'Tech Blueprints (R&D IP)',
+    name: 'Research',
     domain: 'TECH_SOFTWARE',
     tier: 'TIER_E_RETAIL_FINANCE',
-    facilityName: 'Pure-Play R&D Lab',
-    unitLabel: 'blueprint-pt',
+    facilityName: 'R&D Lab',
+    unitLabel: 'research pt',
     batchOutputUnits: 1,
     qualityModel: 'RND_BLUEPRINT_IP',
     storable: false,
@@ -2144,7 +2145,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'T6', quantity: 30.0 },
       { productId: 'T2', quantity: 40.0 },
       { productId: 'M5', quantity: 110.0 },
-      { productId: 'T14', quantity: 0.4 },
       { productId: 'E3', quantity: 100.0 },
     ],
     qualityWeights: { input: 0.40, machinery: 0.40, labor: 0.20 },
@@ -2824,6 +2824,8 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
 };
 
 export const ALL_PRODUCT_IDS = Object.keys(RECIPES) as ProductId[];
+/** Whether the building of this recipe is a lab. It researches a product of its company's choice and makes nothing to stock, offer or sell. */
+export const isLab = (id: ProductId): boolean => RECIPES[id].qualityModel === 'RND_BLUEPRINT_IP';
 
 // ============================================================================
 // RELATIONAL ADJACENCY & TWO-AXIS STUDY HELPERS (N-1 / N+1 & Cross-Bridges)

@@ -77,7 +77,7 @@ describe('the figure screens', () => {
   it('show our research on the page of a building only where it counts', () => {
     const v = sent(at[60]), [a, b] = v.me.facilities, page = (f: typeof a): string => shown(createElement(Facility, { v, f, back: nothing }), f.recipe);
     expect(page(a) + page(b)).not.toMatch(/research/i);
-    v.me.research = { [a.recipe]: { quality: 40, weight: 0.1 } };
+    v.me.research = { [a.recipe]: { quality: 40, weight: 0.1, share: 0, history: [] } };
     expect(page(a)).toMatch(/Research\nour research on this product · 10% of its quality\n40\n/);
     expect(page(b)).not.toMatch(/research/i);
   });

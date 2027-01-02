@@ -6,7 +6,7 @@
  * This first step gives them the household markets: finished goods, shops and services. They buy
  * their inputs from the exchange, as the player does. Raw and intermediate producers come next.
  */
-import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
+import { RECIPES, ALL_PRODUCT_IDS, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { K } from '../data/constants.ts';
@@ -21,7 +21,7 @@ import { computersOf, humansOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { rivalQualityGap, baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
+import { baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, makerQuality } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, governmentWants, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
@@ -164,7 +164,7 @@ export function seedRivals(s: GameState, made: Partial<Record<ProductId, number>
   publishLand(s, { settle: true });
   // Their fields are already sown: the harvests of the coming weeks are in the ground.
   for (const c of rivals) {
-    for (const f of c.facilities) sowGoingConcern(c, f, Math.max(0, naturalQuality(f.recipe) - rivalQualityGap(f.recipe)));
+    for (const f of c.facilities) sowGoingConcern(c, f, makerQuality(c, f.recipe));
     c.history[0] = { tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } };
   }
   for (const c of rivals) priceFromCost(c);
@@ -180,7 +180,7 @@ export function entryStep(s: GameState): void {
   const T = tunedRecipes();
   const first = (s.firstSale ??= {});
   for (const id of ALL_PRODUCT_IDS) {
-    if (rivals.some((r) => r.facilities.some((f) => f.recipe === id))) continue;
+    if (isLab(id) || rivals.some((r) => r.facilities.some((f) => f.recipe === id))) continue;
     if (first[id] === undefined) { if (people.some((c) => (c.flows[id]?.sold ?? 0) > 0)) first[id] = s.tick; continue; }
     if (s.tick - first[id]! < K.aiEntryDelayTicks || s.tick % K.ticksPerMonth !== 0) continue;
     const mine = people.flatMap((c) => c.facilities).filter((f) => f.recipe === id && f.buildTicksLeft === 0), lost = s.orphaned?.[id] !== undefined;
@@ -210,6 +210,12 @@ function ordersFor(c: GameState, id: ProductId, step: number): boolean {
   if (!GOVERNMENT_SUPPLIED.has(id)) return true;
   const made = (c.realmSites?.[id] ?? []).reduce((a, n) => a + n, 0);
   return (made + step * tunedRecipes()[id].capacityMilli) * K.aiShrinkBelow <= governmentWants(c, id);
+}
+/** Sells all of a block, for what such a sale brings. Its caller takes it off the company's list. */
+export function sellBlock(c: GameState, f: Facility): void {
+  const proceeds = Math.round((f.book - f.accumDep) * K.aiShrinkRecovery);
+  post(c.ledger, { cash: proceeds, accumDep: f.accumDep, disposal: f.book - f.accumDep - proceeds, ppe: -f.book }, c.cf, 'investing');
+  dropCrop(c, f);
 }
 /** One week of decisions for a computer-run company: pay tax, tune prices, and grow or shrink once a quarter. */
 export function rivalStep(c: GameState): void {
@@ -261,9 +267,7 @@ export function rivalStep(c: GameState): void {
         }
       } else if (idle && n === 1 && util < K.aiCloseBelow && c.facilities.some((x) => x !== f && x.recipe === f.recipe)) {
         // A lone building with next to no custom is sold; the company's other sites carry the product.
-        const proceeds = Math.round((f.book - f.accumDep) * K.aiShrinkRecovery);
-        post(l, { cash: proceeds, accumDep: f.accumDep, disposal: f.book - f.accumDep - proceeds, ppe: -f.book }, c.cf, 'investing');
-        dropCrop(c, f);
+        sellBlock(c, f);
         closed.push(f);
       } else if (idle && n > 1) {
         // The emptier it sits, the more of it they close, up to a quarter a month.
@@ -384,7 +388,7 @@ function costPrice(c: GameState, id: ProductId, city: number, made: ProductId[])
   for (const i of T[id].inputs) {
     if (i.optional) continue;
     // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
-    const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - rivalQualityGap(i.productId))));
+    const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, makerQuality(c, i.productId)));
     const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
     // What it actually paid to have bought-in units carried here last week, spread over all that arrived: the freight counts
     // imports too, so dividing by purchases alone priced a nearly all-imported input at thousands of times its cost.
@@ -456,7 +460,7 @@ export function priceFromCost(c: GameState): void {
     // Each unit of a good takes its share of a batch, so it must carry that share of the batch's price on top of what it cost.
     const perShelfCent = (policyOf(c, id).askPrice ?? RECIPES[id].referenceUnitPriceCents) / storeThroughput(id);
     for (const g of merchOf(id)) {
-      const cost = priceOf(c, g) * (RECIPES[g].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(g, Math.max(0, naturalQuality(g) - rivalQualityGap(g))));
+      const cost = priceOf(c, g) * (RECIPES[g].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(g, makerQuality(c, g)));
       policyOf(c, g).shelfAdd = Math.round(perShelfCent * shelfRef(g));
       policyOf(c, g).shelfMarkup = Math.min(1.5, (perShelfCent * shelfRef(g)) / Math.max(1, cost));
     }

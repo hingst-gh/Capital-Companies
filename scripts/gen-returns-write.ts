@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { K } from '../src/data/constants.ts';
+import type { ProductId } from '../src/data/recipes.ts';
 import { RIVAL_RETURN_ADJ } from '../src/data/rivalReturns.ts';
+import { isLab } from '../src/data/recipes.ts';
 import { isStore } from '../src/data/retail.ts';
 
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { id: string; ret?: number; built?: number; error?: string });
@@ -8,10 +10,10 @@ const step = Number(process.argv[3] ?? 0.7);
 const next: Record<string, number> = { ...RIVAL_RETURN_ADJ };
 const seen: number[] = [];
 for (const r of rows) {
-  // A product the bot could not build or run alone tells us nothing.
+  // A product the bot could not build or run alone tells us nothing, and a lab earns nothing.
   // Freight capacity (M28) is priced against the public carrier's fixed rate, so its carriers are left alone.
   // A store format the bot cannot run at a profit (it sites stores by wages, not shoppers) says nothing about store prices.
-  if (r.ret === undefined || !r.built || (isStore(r.id) && r.ret < -0.1) || r.id === 'M28' || !Number.isFinite(r.ret)) { delete next[r.id]; continue; }
+  if (r.ret === undefined || !r.built || isLab(r.id as ProductId) || (isStore(r.id) && r.ret < -0.1) || r.id === 'M28' || !Number.isFinite(r.ret)) { delete next[r.id]; continue; }
   seen.push(r.ret);
   const move = Math.max(-0.04, Math.min(0.04, step * (K.playerTargetReturn - r.ret)));
   const v = Math.max(K.aiTargetReturnRange[0] - K.aiTargetReturn, Math.min(K.aiTargetReturnRange[1] - K.aiTargetReturn, (next[r.id] ?? 0) + move));

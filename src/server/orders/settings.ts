@@ -19,6 +19,7 @@ export const SETTING_VALUES: Readonly<Record<string, Read>> = {
   configure: site((f) => ({ staffPct: f.staffPct, stance: f.stance, paused: f.paused, maintFloor: f.maintFloor, useOptional: f.useOptional })),
   setSoilCare: site((f) => ({ floor: f.soilFloor, cap: f.chemCap, winterFallow: f.winterFallow })),
   prospect: site((f) => ({ auto: f.autoProspect })),
+  setResearch: site((f) => ({ product: f.researching })),
   setPeaker: site((f) => ({ on: f.peaker?.on, minPrice: f.peaker?.minPrice })),
   setSaas: site((f) => ({ pct: f.saasPct })),
   setMachineWant: site((f) => ({ want: f.machineWant })),

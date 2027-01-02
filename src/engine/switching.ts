@@ -10,7 +10,7 @@ import type { DistrictId } from '../data/cities.ts';
 import { FEATURES } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
-import { RECIPES } from '../data/recipes.ts';
+import { RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { BUILDING_TYPE_IDS, SPECIALIZATIONS, buildingTypeName, buildingTypeOf, specializationOf } from '../data/shells.ts';
@@ -151,7 +151,7 @@ export function switchPreview(s: GameState, id: number, product: ProductId): Swi
 }
 function figures(s: GameState, f: Facility, product: ProductId): SwitchPreview {
   const plan = planFor(s, f, product), { land } = plan, same = sameSpecialization(f.recipe, product), k = s.facilities.indexOf(f) + 1, city = f.city ?? 0;
-  const site = { district: f.land?.district, tenure: growTenure(f), holds: heldLand(f), dedicated: featureLive(f, 'dedicatedLine') };
+  const site = { district: f.land?.district, tenure: growTenure(f), holds: heldLand(f), dedicated: featureLive(f, 'dedicatedLine'), ...(f.researching ? { researching: f.researching } : {}) };
   const { machineSet, charge } = same ? { machineSet: toolingOf(s, f, product, plan.level).machineSet, charge: 0 } : toolingOf(s, f, product, plan.level);
   const before = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f), city, k, site);
   // Judged like a new site, so that other sites of ours with this product count, but with its load in place of this building's.
@@ -172,7 +172,8 @@ function figures(s: GameState, f: Facility, product: ProductId): SwitchPreview {
   }
   if (isCrop(product) && !climateSuits(s, product, city)) notes.push('This climate does not suit the crop: harvests are smaller');
   if (after.opening) notes.push(`Customers have to find it: it takes about ${after.opening.weeks} weeks to fill`);
-  if (!s.facilities.some((x) => x !== f && x.recipe === f.recipe)) notes.push(`What you hold of ${RECIPES[f.recipe].name} and its supplies stays in stock. Its supply limits and stock targets are cleared`);
+  if (isLab(f.recipe)) notes.push('The company keeps what it has researched. This building adds nothing more to it');
+  else if (!s.facilities.some((x) => x !== f && x.recipe === f.recipe)) notes.push(`What you hold of ${RECIPES[f.recipe].name} and its supplies stays in stock. Its supply limits and stock targets are cleared`);
   return { ok: true, sameSpecialization: same, level: { from: f.level, to: plan.level }, topUp: plan.topUp, land,
     pay: { charge, machineSet, cashNeeded: plan.topUp + land.cost + charge },
     close: { cashNeeded: plan.topUp + land.cost, weeks, wagesWhileClosed: wages * weeks, profitForgone, cost: profitForgone + Math.round(runsOn * weeks) },
@@ -259,12 +260,13 @@ function turn(s: GameState, f: Facility, to: ProductId, level: number): void {
     f.machineWant = Math.min(machineRoom(f), (f.machineWant ?? 0) * scale);
   }
   for (const k of ['retool', 'replaceNow', 'traded', 'wageRate', 'laborFill', 'aiLive', 'compLive', 'saasLive', 'legacyClimate', 'climateFit', 'crop'] as const) delete f[k];
+  if (!isLab(to)) delete f.researching;
   if (!usesComputers(to)) delete f.saasPct;
   if (to !== POWER) { delete f.peaker; delete f.peaking; }
   if (!isCrop(to)) { delete f.soil; delete f.soilFloor; delete f.chemCap; delete f.winterFallow; delete f.resting; }
   if (!qualityWeightsOf(to).agChem) f.useOptional = false;
   Object.assign(f, { lastUtil: 0, lastQuality: 0, lastNote: '' });
-  policyOf(s, to).sell = true;
+  if (!isLab(to)) policyOf(s, to).sell = true;
   clearSettings(s, old);
 }
 /**
@@ -311,6 +313,6 @@ export function retoolStep(s: GameState): void {
     if (no) { delete f.retool; f.lastNote = ''; } else turn(s, f, r.to, r.level);
     s.exceptions.push(no
       ? { level: 'warn', role: 'COO', facilityId: f.id, product: f.recipe, text: `Retooling for ${RECIPES[r.to].name} failed · back to ${from}`, note: `${no}. The building has reopened and makes ${from} as before.` }
-      : { level: 'info', role: 'COO', facilityId: f.id, product: f.recipe, text: `Retooled from ${from} to ${RECIPES[f.recipe].name}`, note: 'The building has reopened and makes its new product from the coming week on. Check its machines, supplies and price.' });
+      : { level: 'info', role: 'COO', facilityId: f.id, product: f.recipe, text: `Retooled from ${from} to ${RECIPES[f.recipe].name}`, note: isLab(f.recipe) ? 'The building has reopened as a lab. Choose the product it researches, and check its machines and supplies.' : 'The building has reopened and makes its new product from the coming week on. Check its machines, supplies and price.' });
   }
 }

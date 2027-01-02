@@ -13,14 +13,16 @@ import { beginRest } from './statements.ts';
 import { isCrop } from './physical.ts';
 import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
-import { seedRivals } from './rivals.ts';
+import { seedRivals, sellBlock } from './rivals.ts';
 import { ensureGround } from './survey.ts';
 import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFounderId, takeLandOfferId } from './realm.ts';
 import { founderOf } from './skills.ts';
 import { adoptTargets } from './stock.ts';
 import { linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
-import { RECIPES } from '../data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
+import type { ProductId } from '../data/recipes.ts';
+import { researchWeightOf } from '../data/balance.ts';
 
 const NEWER_SAVE = 'This saved game was made by a newer version of the game';
 export const DAMAGED_SAVE = 'This saved game is damaged and cannot be loaded';
@@ -246,8 +248,39 @@ function upgradeGrantReserve(s: GameState): void {
 /** Shape 17 to 18: research (`GameState.research`, and `researched` on the world). Nobody had any before, so there is nothing to fill in. */
 function upgradeResearch(_s: GameState): void {}
 
+/**
+ * Shape 18 to 19: labs do research for their own company, and what they used to make for sale is no longer a good. A player's lab starts on the product of
+ * that company's own buildings that research counts most for. What anybody still held of the old good is bought back by the government for what it cost, which
+ * counts as its purchase like any other, and computer-run companies sell the buildings that made it, as they sell any they close. Settings, prices and
+ * counts that named it go; the closed months keep what was sold in them. An order that still waits for the week and names it is refused when its turn comes.
+ */
+function upgradeLabs(s: GameState): void {
+  const labs = ALL_PRODUCT_IDS.filter(isLab), named = (key: string): boolean => labs.some((id) => key === id || key.endsWith(`:${id}`));
+  const forget = (book: object | undefined): void => { for (const key of Object.keys(book ?? {})) if (named(key)) delete (book as Record<string, unknown>)[key]; };
+  for (const c of companiesOf(s)) {
+    for (const id of labs) for (const held of [c.wip?.[id], c.inv[id]]) {
+      if (!held?.cost) continue;
+      post(c.ledger, { cash: held.cost, inventory: -held.cost }, c.cf, 'operating');
+      if (s.gov) s.gov.purchases = (s.gov.purchases ?? 0) + held.cost;
+    }
+    // `T15:T14` is a limit on buying it and goes; `T14:T11` is one of the lab's own and stays.
+    for (const book of [c.wip, c.inv, c.invAt, c.policy, c.flows, c.lastLocal, c.salesLog, c.brand, c.buyLimits, c.stockTargets, c.stockLog]) forget(book);
+    if (c.early) { forget(c.early.flows); forget(c.early.soldLocal); }
+    c.exceptions = c.exceptions.filter((x) => !x.product || !isLab(x.product));
+    if (c.ai) {
+      for (const f of c.facilities) if (isLab(f.recipe)) sellBlock(c, f);
+      c.facilities = c.facilities.filter((f) => !isLab(f.recipe));
+      continue;
+    }
+    let product: ProductId | undefined;
+    for (const f of c.facilities) if (researchWeightOf(f.recipe) > (product ? researchWeightOf(product) : 0)) product = f.recipe;
+    for (const f of c.facilities) if (isLab(f.recipe)) { f.lastQuality = 0; if (product) f.researching = product; }
+  }
+  for (const book of [s.market.pressure, s.market.runRate, s.market.cityPrice, s.realmMakers, s.realmNeeds, s.wanted, s.offered, s.firstSale, s.orphaned]) forget(book);
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

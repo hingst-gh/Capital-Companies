@@ -1,11 +1,16 @@
-/** Research: a part of a product's quality once an active company holds some, measured against the one furthest ahead. Nothing earns it yet, so the tests hand it out. */
+/** Research: a part of a product's quality once an active company holds some, measured against the one furthest ahead. Most tests hand it out; those on labs earn it. */
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
+import { tunedRecipes } from '../src/data/balance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { fromRows, toRows } from '../src/db/worldRows.ts';
+import { PREVIEWS, runPreview } from '../src/server/previews.ts';
+import type { Args } from '../src/server/orders/registry.ts';
 import { playerView, publicView } from '../src/server/views/index.ts';
 import { byName, packed } from './freezeWorld.ts';
 
@@ -37,14 +42,14 @@ beforeAll(() => {
 const world = (): GameState => E.cloneWorld(PLAYED);
 
 describe('the weight of research', () => {
-  const graded = ALL_PRODUCT_IDS.filter((id) => RECIPES[id].qualityModel !== 'QUALITYLESS_CAPACITY'), { weightMin, weightMax } = K.research;
+  const graded = ALL_PRODUCT_IDS.filter((id) => RECIPES[id].qualityModel !== 'QUALITYLESS_CAPACITY' && !isLab(id)), { weightMin, weightMax } = K.research;
   it('lies between the two bounds, reaches both, and rises with how long a product takes to learn', () => {
     const by = graded.map((id) => ({ study: RECIPES[id].baseStudyTicks, w: E.researchWeightOf(id) })).sort((a, b) => a.study - b.study);
     expect([by[0].w, by.at(-1)!.w]).toEqual([expect.closeTo(weightMin, 12), expect.closeTo(weightMax, 12)]);
     by.slice(1).forEach((x, i) => expect(x.w).toBeGreaterThanOrEqual(by[i].w));
     expect(new Set(by.map((x) => x.w)).size).toBeGreaterThan(5);
   });
-  it('is nothing for a product without quality, and sums to one with the other parts for the rest', () => {
+  it('is nothing for a product without quality and for a lab, and sums to one with the other parts for the rest', () => {
     const flat = ALL_PRODUCT_IDS.filter((id) => !graded.includes(id));
     expect(flat.length).toBeGreaterThan(0);
     for (const id of flat) expect(E.researchWeightOf(id)).toBe(0);
@@ -97,7 +102,7 @@ describe('the bar', () => {
 
 describe('the quality of what is made', () => {
   const w = E.researchWeightOf(FACTORY), ws = E.researchWeightOf(STORE);
-  it('takes research in for those who have some and those who have none, in a factory and in a store, and leaves computer-run companies as they were', () => {
+  it('takes research in for those who have some and those who have none, in a factory and in a store, and counts computer-run companies as being at their own fixed level', () => {
     const plain = world(), s = world();
     give(s, FACTORY, { Ann: 0.4, Cat: 1 }); give(s, STORE, { Ann: 1 });
     E.advanceTick(plain); E.advanceTick(s);
@@ -108,9 +113,14 @@ describe('the quality of what is made', () => {
     }
     for (const [n, level] of [['Ann', 100], ['Ben', 0]] as const) expect(q(s, n, STORE)).toBeCloseTo((1 - ws) * q(plain, n, STORE) + ws * level, 6);
     expect(q(s, 'Ann', WELL)).toBe(q(plain, 'Ann', WELL));
-    const theirs = (x: GameState) => E.computersOf(x).map((c) => [c.id, qualities(c)]);
-    expect(theirs(s)).toEqual(theirs(plain));
-    expect(E.computersOf(s).some((c) => c.facilities.some((f) => f.recipe === FACTORY || f.recipe === STORE))).toBe(true);
+    // Their gap comes after research, and a block whose quality would be below nothing has none.
+    const level = Math.round(100 * K.research.computerLevel), seen = new Set<ProductId>();
+    E.computersOf(s).forEach((c, i) => c.facilities.forEach((f, k) => {
+      const was = E.computersOf(plain)[i].facilities[k].lastQuality, v = E.researchShare(s, f.recipe), gap = E.rivalQualityGap(f.recipe);
+      if (v === 0) expect(f.lastQuality).toBe(was);
+      else if (was > 0) { seen.add(f.recipe); expect(f.lastQuality).toBeCloseTo((1 - v) * (was + gap) + v * level - gap, 6); }
+    }));
+    expect([...seen].sort()).toEqual([STORE, FACTORY]);
   });
   it('is previewed by the same rule, with the level of whoever asks', () => {
     const plain = world(), s = world(); give(s, FACTORY, { Ann: 0.4, Cat: 1 });
@@ -118,6 +128,15 @@ describe('the quality of what is made', () => {
     for (const [n, level] of [['Ann', 40], ['Ben', 0], ['Cat', 100]] as const) expect(est(s, n)).toBeCloseTo((1 - w) * est(plain, n) + w * level, 9);
     const off = (x: GameState): number => { const e = est(x, 'Ann'); E.advanceTick(x); return Math.abs(siteOf(x, FACTORY).lastQuality - e); };
     expect(off(s)).toBeLessThanOrEqual(off(plain) + 1e-9);
+  });
+  it('is foreseen for computer-run makers by the rule they make it by', () => {
+    const plain = world(), s = world(); give(s, FACTORY, { Ann: 1 });
+    const v = E.researchWeightOf(FACTORY), level = Math.round(100 * K.research.computerLevel), gap = E.rivalQualityGap(FACTORY);
+    expect(E.makerQuality(plain, FACTORY)).toBe(Math.max(0, E.naturalQuality(FACTORY) - gap));
+    expect(E.makerQuality(s, FACTORY)).toBeCloseTo((1 - v) * E.naturalQuality(FACTORY) + v * level - gap, 9);
+    for (const c of [s, byName(s, 'Ben'), E.computersOf(s)[0]]) expect(E.makerQuality(c, FACTORY)).toBe(E.makerQuality(s, FACTORY)); // whoever asks
+    expect(E.makerMult(s, FACTORY)).toBe(E.qualityMult(FACTORY, E.makerQuality(s, FACTORY)));
+    expect(E.makerQuality(s, WELL)).toBe(E.makerQuality(plain, WELL));
   });
   it('is what it always was while nobody has researched the product, to the last bit', () => {
     const s = world(), x = 61.234567890123456;
@@ -202,12 +221,190 @@ describe('saves and views', () => {
     const s = world(), before = playerView(s);
     expect(before.me.research).toEqual({});
     give(s, FACTORY, { Ann: 0.4567, Ben: 1 }); give(s, 'K1', { Cat: 1 });
-    const mine = { [FACTORY]: { quality: 46, weight: E.researchWeightOf(FACTORY) } };
+    const row = (id: ProductId, quality: number) => ({ quality, weight: E.researchWeightOf(id), share: 0, history: [] }), mine = { [FACTORY]: row(FACTORY, 46) };
     expect(playerView(s).me.research).toEqual(mine); // not a word on K1, which somebody else has researched
-    expect(playerView(byName(s, 'Cat')).me.research).toEqual({ [FACTORY]: { quality: 0, weight: E.researchWeightOf(FACTORY) }, K1: { quality: 100, weight: E.researchWeightOf('K1') } });
+    expect(playerView(byName(s, 'Cat')).me.research).toEqual({ [FACTORY]: row(FACTORY, 0), K1: row('K1', 100) });
     // What the others hold makes no difference to what is sent, as long as somebody is ahead.
     const t = world(); give(t, FACTORY, { Ann: 0.4567, Cat: 1, Ben: 0.9 }); give(t, 'K1', { Ben: 1 });
     expect(JSON.stringify(playerView(t))).toBe(JSON.stringify(playerView(s)));
     expect(JSON.stringify(publicView(s))).not.toMatch(/research/i);
   });
+});
+
+describe('labs', () => {
+  const LAB: ProductId = 'T14', R = K.research;
+  const labOf = (c: GameState) => siteOf(c, LAB);
+  const balanced = (s: GameState): void => { for (const c of E.companiesOf(s)) E.assertBalanced(c.ledger); E.assertSound(s); };
+  /** Ann, Ben and Cat each with a finished, equipped lab, none of them pointed at anything. */
+  let WITH: GameState;
+  beforeAll(() => {
+    const s = world();
+    for (const c of E.humansOf(s)) { ok(E.build(c, LAB, 0)); ok(E.setMachineWant(c, labOf(c).id, E.machineRoom(labOf(c)))); }
+    while (labOf(s).buildTicksLeft > 0) E.advanceTick(s);
+    E.advanceTick(s);
+    WITH = s;
+  }, 120_000);
+  const labs = (on: Record<string, ProductId | null> = {}): GameState => { const s = E.cloneWorld(WITH); for (const [n, id] of Object.entries(on)) ok(E.setResearch(byName(s, n), labOf(byName(s, n)).id, id)); return s; };
+
+  it('go faster the further a company is behind, in a straight line', () => {
+    expect([0, 0.5, 1, 1.7].map(E.researchSpeed)).toEqual([R.speedFromZero, (R.speedFromZero + 1) / 2, 1, 1]);
+  });
+  it('add the units worked against those of a level-1 lab, times the speed at the level the week began with', () => {
+    const s = labs({ Ann: FACTORY, Ben: FACTORY }); give(s, FACTORY, { Ann: 1, Ben: 0.4 });
+    const before = new Map(E.humansOf(s).map((c) => [c, E.researchLevel(c, FACTORY)])), part = (c: GameState): number => Math.round(labOf(c).lastUtil * cap.get(c)!) / tunedRecipes()[LAB].capacityMilli;
+    const cap = new Map<GameState, number>();
+    const plan = new Map(E.humansOf(s).map((c) => [c, E.cloneWorld(s)]));
+    E.advanceTick(s);
+    // The capacity of that week, read from a copy of the week before with the crew of this one.
+    for (const c of E.humansOf(s)) { const was = byName(plan.get(c)!, E.nameOf(c)); const f = labOf(was); f.laborFill = labOf(c).laborFill; f.laborValue = labOf(c).laborValue; cap.set(c, E.capacityOf(f, s.tick)); }
+    const ben = byName(s, 'Ben'), add = (c: GameState): number => part(c) * R.weekShare * E.researchSpeed(before.get(c)!);
+    expect(part(s)).toBeGreaterThan(0.2); expect(part(ben)).toBeGreaterThan(0.2); // these companies run more than they can oversee
+    expect(s.research![FACTORY]).toBe(1);
+    expect(ben.research![FACTORY]).toBeCloseTo((0.4 + add(ben)) / (1 + add(s)), 4);
+    const shares = [add(s), add(ben)].map((x) => Math.round((100 * x) / (add(s) + add(ben))));
+    expect([s, ben].map((c) => c.researchLog![FACTORY])).toEqual([[{ tick: s.tick, own: 100, share: shares[0] }], [{ tick: s.tick, own: E.researchQuality(ben, FACTORY), share: shares[1] }]]);
+  });
+  it('add up, and a larger one counts for what it makes', () => {
+    const one = E.newGame(1, { rivals: false }), work = (units: number[]): E.LabWork => new Map([[FACTORY, new Map([[LAB, units.reduce((a, x) => a + x, 0)]])]]), full = tunedRecipes()[LAB].capacityMilli;
+    one.research = { [FACTORY]: 0.5 }; one.frozen = undefined;
+    expect(E.researchOf(one, LAB, full, FACTORY)).toBeCloseTo(R.weekShare * E.researchSpeed(0.5), 12);
+    expect(E.researchOf(one, LAB, 3 * full, FACTORY)).toBeCloseTo(3 * R.weekShare * E.researchSpeed(0.5), 12);
+    E.researchWeek(one, 1, new Map([[one, work([full, 2 * full])]]));
+    expect([one.research, one.researchLog![FACTORY]]).toEqual([{ [FACTORY]: 1 }, [{ tick: 1, own: 100, share: 100 }]]);
+  });
+  it('cost their running costs in the week and leave nothing behind: no stock, no work in progress, no sales', () => {
+    const s = labs({ Ann: FACTORY }), idle = labs(), was = s.ledger.cogs, spent = (x: GameState): number => x.ledger.cogs - was;
+    E.advanceTick(s); E.advanceTick(idle); balanced(s); balanced(idle);
+    expect(labOf(s).lastUtil).toBeGreaterThan(0.5);
+    expect([labOf(idle).lastUtil, labOf(idle).lastNote]).toEqual([0, 'Nothing to research']);
+    expect(spent(s)).toBeGreaterThan(spent(idle)); // the inputs, as cost of goods sold
+    for (const c of E.companiesOf(s)) { for (const book of [c.inv, c.wip, c.flows, c.policy]) expect(Object.keys(book ?? {})).not.toContain(LAB); expect(c.facilities.every((f) => !isLab(f.recipe) || (!c.ai && f.lastQuality === 0))).toBe(true); }
+    expect([labOf(s).pnl!.output, labOf(s).pnl!.wages > 0, labOf(s).pnl!.materials > labOf(idle).pnl!.materials]).toEqual([0, true, true]);
+    expect(E.weeklyWages(labOf(idle))).toBeGreaterThan(0);
+    expect(idle).not.toHaveProperty('research'); expect(idle).not.toHaveProperty('researchLog');
+    expect(s.exceptions.some((x) => x.facilityId === labOf(s).id && /%/.test(x.text))).toBe(labOf(s).lastUtil < 0.85);
+    expect(idle.exceptions.find((x) => x.facilityId === labOf(idle).id && /nothing to research/.test(x.text))?.amount).toBeUndefined();
+  });
+  it('keep the books and the money of the realm whole over a year, and the leader at the bar while the other closes in', () => {
+    const s = labs({ Ann: FACTORY }); E.advance(s, 30);
+    const ben = byName(s, 'Ben'); ok(E.setResearch(ben, labOf(ben).id, FACTORY));
+    const at: number[] = [];
+    for (let i = 0; i < 60; i++) { for (const c of [s, ben]) E.payTaxes(c); E.advanceTick(s); balanced(s); for (const c of E.companiesOf(s)) expect(c.ledger.cash).toBe(c.cf.operating + c.cf.investing + c.cf.financing); at.push(ben.research?.[FACTORY] ?? 0); expect(s.research![FACTORY]).toBe(1); }
+    at.slice(1).forEach((x, i) => expect(x).toBeGreaterThan(at[i]));
+    expect(at[59]).toBeGreaterThan(0.6); expect(at[59]).toBeLessThan(1);
+    expect(s.researchLog![FACTORY]!.length).toBe(R.historyWeeks);
+    expect(s.researchLog![FACTORY]!.at(-1)!.tick).toBe(s.tick);
+    for (const x of [s, ben]) for (const w of x.researchLog![FACTORY]!) expect(Number.isInteger(w.own) && Number.isInteger(w.share)).toBe(true);
+    expect(s.researchLog![FACTORY]!.at(-1)!.share + ben.researchLog![FACTORY]!.at(-1)!.share).toBe(100);
+  }, 120_000);
+  it('count the same in any order of the companies', () => {
+    const play = (turn: (l: GameState[]) => GameState[]): Levels[] => {
+      const s = labs(), people = E.humansOf(s); give(s, FACTORY, { Ann: 1, Ben: 0.3, Cat: 0.7 });
+      const full = tunedRecipes()[LAB].capacityMilli, units = new Map(people.map((c, i) => [c, (i + 1) * 0.37 * full]));
+      for (let t = 1; t <= 20; t++) E.researchWeek(s, t, new Map(turn(people).map((c) => [c, new Map([[FACTORY, new Map([[LAB, units.get(c)!]])], [WELL, new Map([[LAB, units.get(c)! / 3]])]])])));
+      return [levels(s, FACTORY), levels(s, WELL), ...people.map((c) => c.researchLog as unknown as Levels)];
+    };
+    const plain = play((l) => l);
+    for (const turn of [(l: GameState[]) => [...l].reverse(), (l: GameState[]) => [l[1], l[2], l[0]]]) expect(play(turn)).toEqual(plain);
+  });
+  it('can turn to another product for nothing, and what is known of the first stays', () => {
+    const s = labs({ Ann: FACTORY }); E.advance(s, 3);
+    const cash = s.ledger.cash, load = E.complexity(s).total;
+    ok(E.setResearch(s, labOf(s).id, WELL));
+    expect([s.ledger.cash, E.complexity(s).total]).toEqual([cash, load]);
+    E.advance(s, 2);
+    expect(s.research).toEqual({ [FACTORY]: 1, [WELL]: 1 });
+    expect(s.researchLog![FACTORY]!.slice(-2).map((x) => x.share)).toEqual([0, 0]);
+    ok(E.setResearch(s, labOf(s).id, null)); E.advanceTick(s);
+    expect(labOf(s).lastUtil).toBe(0); expect(labOf(s)).not.toHaveProperty('researching');
+  });
+  it('take only what has research in its quality, and only in a lab', () => {
+    const s = labs(), id = labOf(s).id, power = ALL_PRODUCT_IDS.find((x) => RECIPES[x].qualityModel === 'QUALITYLESS_CAPACITY')!;
+    for (const bad of [LAB, power, 'X9', 3, {}] as ProductId[]) expect(E.setResearch(s, id, bad)).toEqual(expect.any(String));
+    expect(E.setResearch(s, siteOf(s, FACTORY).id, FACTORY)).toBe('Only labs do research');
+    expect(E.setResearch(s, 9999, FACTORY)).toBe('No such facility');
+    for (const r of [E.setSell(s, LAB, true), E.setAskPrice(s, LAB, 5000), E.setAskOffset(s, LAB, 0.1), E.setBuyLimit(s, FACTORY, LAB, { minQ: 5 })]) expect(r).toBe('Research is not bought or sold');
+    expect(ALL_PRODUCT_IDS.every((x) => RECIPES[x].inputs.every((i) => !isLab(i.productId)))).toBe(true);
+  });
+  it('stand still while their company is frozen, and others go on', () => {
+    const s = labs({ Ann: FACTORY, Ben: FACTORY }); give(s, FACTORY, { Ben: 1, Ann: 0.5 }); E.advance(s, 2);
+    freeze(s, 'Ben');
+    const ben = byName(s, 'Ben'), log = structuredClone(ben.researchLog), kept = ben.research![FACTORY]!;
+    expect([s.research![FACTORY], kept > 1]).toEqual([1, true]);
+    E.advance(s, 5); balanced(s);
+    expect(s.research![FACTORY]).toBe(1);
+    expect(ben.research![FACTORY]).toBeLessThan(kept); // only because the bar went on without it
+    expect(ben.researchLog).toEqual(log);
+    expect(s.researchLog![FACTORY]!.at(-1)!.share).toBe(100);
+  });
+  it('are run by people alone', () => {
+    const s = labs({ Ann: FACTORY }); E.advance(s, 30);
+    for (const c of E.computersOf(s)) { expect(c.facilities.some((f) => isLab(f.recipe))).toBe(false); expect(c).not.toHaveProperty('research'); expect(c).not.toHaveProperty('researchLog'); }
+    for (const c of E.computersOf(E.newWorld(5))) expect(c.facilities.some((f) => isLab(f.recipe))).toBe(false);
+  });
+  it('are previewed by what they cost and add, with no income and no return', () => {
+    const s = labs(); give(s, FACTORY, { Ann: 0.5, Ben: 1 });
+    const e = E.estimate(s, LAB, 1, 100, true, 0, 0, undefined, { researching: FACTORY }), bare = E.estimate(s, LAB);
+    expect([e.weeklyRevenue, e.freight, e.opening, e.early, bare.lab!.research]).toEqual([0, 0, undefined, undefined, undefined]);
+    expect(e.lab!.cost).toBeCloseTo(e.materials + e.wages + e.maintenance + e.depreciation + e.overhead + e.propertyTax + e.rent, 6);
+    expect(e.lab!.research).toBeCloseTo(R.weekShare * E.researchSpeed(0.5) * E.laborValueAt(E.complexity(s, { recipe: LAB, level: 1, crew: E.normalCrew(LAB, 1) }).ratio), 9);
+    expect(E.estimate(s, FACTORY)).not.toHaveProperty('lab');
+    const ask = (args: Args) => runPreview(PREVIEWS.build, E.cloneWorld(s), args) as { estimate: { roic: number | null; weeklyRevenue: number | null; lab?: unknown }; cities: { roic: number | null }[]; market: Record<string, unknown> };
+    const p = ask({ recipe: LAB, city: 0, researching: FACTORY });
+    expect([p.estimate.roic, p.estimate.weeklyRevenue, p.estimate.lab, p.cities.every((x) => x.roic === null)]).toEqual([null, 0, { cost: expect.any(Number), research: expect.any(Number) }, true]);
+    expect([p.market.capacity, p.market.room]).toEqual([null, null]);
+  });
+  it('can be what an office turns into, and turn back into one', () => {
+    const s = labs({ Ann: FACTORY }), f = labOf(s), id = f.id, out = E.switchPreview(s, id, 'T13');
+    if (!out.ok) throw new Error(out.reason);
+    for (const e of [out.before, out.like]) expect([e.weeklyRevenue, e.lab!.cost > 0]).toEqual([0, true]);
+    expect([out.after.lab, out.after.weeklyRevenue > 0, out.lost.notes.some((n) => /keeps what it has researched/.test(n))]).toEqual([undefined, true, true]);
+    ok(E.switchProduct(s, id, 'T13', 'pay')); expect(f).not.toHaveProperty('researching'); expect(s.policy.T13!.sell).toBe(true);
+    E.advance(s, 2); balanced(s);
+    const back = E.switchPreview(s, id, LAB);
+    if (!back.ok) throw new Error(back.reason);
+    expect([back.after.weeklyRevenue, back.after.lab!.research]).toEqual([0, undefined]);
+    ok(E.switchProduct(s, id, LAB, 'close')); E.advance(s, K.retool.closeTicks); balanced(s);
+    expect([f.recipe, s.policy[LAB]]).toEqual([LAB, undefined]);
+    ok(E.setResearch(s, id, WELL)); E.advance(s, 2); balanced(s);
+  });
+  it('tell their owner what they do, and nobody else anything', () => {
+    const s = labs({ Ann: FACTORY, Ben: WELL }); E.advance(s, 2);
+    const mine = playerView(s).me, view = mine.facilities.find((f) => f.recipe === LAB)!;
+    expect(view.lab).toEqual({ product: FACTORY, perWeek: expect.any(Number) });
+    expect(mine.facilities.filter((f) => f.recipe !== LAB).every((f) => f.lab === null)).toBe(true);
+    expect(mine.research[FACTORY]).toEqual({ quality: 100, weight: E.researchWeightOf(FACTORY), share: 100, history: [1, 0].map((i) => ({ tick: s.tick - i, own: 100, share: 100 })) });
+    expect(Object.keys(mine.products)).not.toContain(LAB);
+    // The same world but for what the others' labs are pointed at, and with theirs gone altogether from what everybody sees.
+    const t = E.cloneWorld(s); for (const n of ['Ben', 'Cat']) { const f = labOf(byName(t, n)); f.researching = 'K1'; f.lastUtil = 0.123; byName(t, n).researchLog = { K1: [{ tick: s.tick, own: 77, share: 50 }] }; }
+    expect(JSON.stringify(playerView(t))).toBe(JSON.stringify(playerView(s)));
+    expect(JSON.stringify(publicView(t))).toBe(JSON.stringify(publicView(s)));
+    const shown = publicView(s);
+    for (const c of shown.companies) expect(c.products ?? []).not.toContain(LAB);
+    for (const c of shown.cities) expect(Object.keys(c.capacity)).not.toContain(LAB);
+  });
+});
+
+describe('a save from when labs made something to sell', () => {
+  const old = (): GameState => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v18-labs.json.gz', import.meta.url))).toString()) as GameState;
+  it('has its stock bought back at cost, its computer-run labs sold, and its own pointed at what the company makes', () => {
+    const was = old(), s = E.upgradeSave(old()), all = (x: GameState): GameState[] => [x, ...x.rivals!];
+    let bought = 0, sold = 0;
+    all(was).forEach((c, i) => {
+      const now = all(s)[i], cost = c.wip?.T14?.cost ?? 0, theirs = c.facilities.filter((f) => f.recipe === 'T14');
+      bought += cost;
+      const got = c.ai ? theirs.reduce((a, f) => a + Math.round((f.book - f.accumDep) * K.aiShrinkRecovery), 0) : 0; sold += got;
+      expect(now.ledger.cash - c.ledger.cash).toBe(cost + got);
+      expect(c.ledger.inventory - now.ledger.inventory).toBe(cost);
+      if (!c.ai) { expect({ ...now.ledger, cash: 0, inventory: 0 }).toEqual({ ...c.ledger, cash: 0, inventory: 0 }); expect(now.facilities.length).toBe(c.facilities.length); } else expect(now.facilities.some((f) => isLab(f.recipe))).toBe(false);
+      for (const book of [now.wip, now.inv, now.policy, now.flows, now.lastLocal, now.salesLog]) expect(Object.keys(book ?? {}).filter((k) => /(^|:)T14$/.test(k))).toEqual([]);
+      E.assertBalanced(now.ledger); expect(now.ledger.cash).toBe(now.cf.operating + now.cf.investing + now.cf.financing);
+    });
+    expect([bought > 0, sold > 0, (s.gov!.purchases ?? 0) - (was.gov!.purchases ?? 0)]).toEqual([true, true, bought]);
+    expect(Object.keys(was.buyLimits!).sort()).toEqual(['T14:T11', 'T15:T14']); expect(Object.keys(s.buyLimits!)).toEqual(['T14:T11']);
+    const on = Object.fromEntries(E.humansOf(s).map((c) => [E.nameOf(c), siteOf(c, 'T14').researching]));
+    expect(on).toEqual({ [E.nameOf(s)]: 'T15', Ben: undefined, Cat: E.researchWeightOf('F18') > E.researchWeightOf('M17') ? 'F18' : 'M17' });
+    E.advance(s, 10); E.assertSound(s);
+    expect([s.research, byName(s, 'Ben').research]).toEqual([{ T15: 1 }, undefined]);
+  }, 60_000);
 });

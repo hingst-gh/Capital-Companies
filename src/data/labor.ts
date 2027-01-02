@@ -78,7 +78,7 @@ export const LABOR: Record<string, LaborSpec> = {
   T11: { hoursPerUnit: 6.4213, sizeHours: 28 }, // Cloud Compute, per 100 CU
   T12: { hoursPerUnit: 66.133, sizeHours: 200 }, // Telecom & Mobile Network, per 100 subs
   T13: { hoursPerUnit: 72, sizeHours: 36 }, // Enterprise SaaS, per 100 seats
-  T14: { hoursPerUnit: 119.47, sizeHours: 160 }, // Tech Blueprints (R&D IP), per blueprint-pt
+  T14: { hoursPerUnit: 119.47, sizeHours: 160 }, // R&D Lab, per research pt
   T15: { hoursPerUnit: 1313.6, sizeHours: 336 }, // Satellites, per satellite
   T16: { hoursPerUnit: 226.51, sizeHours: 188 }, // Medical Equipment, per system
   R1: { hoursPerUnit: 0.85, sizeHours: 40 }, // Limestone & Aggregates, per ton

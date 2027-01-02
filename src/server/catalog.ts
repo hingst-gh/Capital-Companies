@@ -9,7 +9,7 @@ import { FEATURE_IDS, FEATURE_RULES, FEATURES, costShareOf } from '../data/featu
 import { F, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { DISTRICT_IDS, groupOf, homeDistrict, LAND, landUnits, suitedDistricts } from '../data/land.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf, storesFor } from '../data/retail.ts';
 import { TRANSPORT } from '../data/transport.ts';
@@ -30,9 +30,11 @@ function productOf(id: ProductId) {
     graded: def.qualityModel !== 'QUALITYLESS_CAPACITY',
     /** Households buy it, and the stores that sell it to them. */
     consumer: isConsumerProduct(id), soldIn: storesFor(id),
+    /** A lab can work on it. */
+    researchable: E.canResearch(id),
     /** The building that makes it. A store makes nothing: what it sells is in `sells`. */
     building: {
-      name: plainWords(def.facilityName), store, sells: store ? merchOf(id) : [], landUse: groupOf(id), homeDistrict: homeDistrict(id), districts: suitedDistricts(id), land: landUnits(id, 1),
+      name: plainWords(def.facilityName), store, /** It researches a product of its company's choice, and makes nothing to sell. */ lab: isLab(id), sells: store ? merchOf(id) : [], landUse: groupOf(id), homeDistrict: homeDistrict(id), districts: suitedDistricts(id), land: landUnits(id, 1),
       /** At level 1 with a normal crew: output a week in milli-units, work hours for one unit, and Employees. `labor` is the index of their tier. */
       output: t.capacityMilli, hoursPerUnit: shown(E.hoursPerUnit(id), 1), crew: t.fteTenths / 10, labor: t.wageTier - 1,
       machine: E.usesMachines(id) ? { product: def.maintenanceOemId, normal: E.normalMachines(id, 1) } : null, features: FEATURE_IDS.filter((f) => E.featureFits(id, f)),

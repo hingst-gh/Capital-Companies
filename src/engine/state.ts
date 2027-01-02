@@ -69,6 +69,9 @@ export interface Survey {
 /** A find on the public list that nobody owns: whoever takes the land gets it as it is. It is gone in the week `until`. */
 export interface ListedFind { id: number; city: number; recipe: ProductId; grade: number; reserve?: number; until: number }
 
+/** A week of a company's research on one product: its own level after it, and its part of all research done on that product that week. Both in whole points of 100. */
+export interface ResearchWeek { tick: number; own: number; share: number }
+
 export interface Facility {
   id: number;
   recipe: ProductId;
@@ -124,6 +127,8 @@ export interface Facility {
   machineMaxPrice?: number;
   stance: Stance;
   paused: boolean;
+  /** Of a lab: the product it researches. Without one its crew has nothing to work on. */
+  researching?: ProductId;
   /** Machinery condition, 0 to 1. */
   condition: number;
   /** Prospected site grade (deposit, soil, location or capital fit), 0.3 to 1. */
@@ -350,7 +355,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 18;
+export const SAVE_SCHEMA = 19;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -409,6 +414,8 @@ export interface GameState {
   inv: Partial<Record<ProductId, Holding>>;
   /** This company's research by product, as a share of the bar (see research.ts). Left out where it has none. Above 1 only while it is frozen. */
   research?: Partial<Record<ProductId, number>>;
+  /** The weeks behind it, oldest first, up to K.research.historyWeeks of them. Only on a player's company. */
+  researchLog?: Partial<Record<ProductId, ResearchWeek[]>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
   invAt?: Partial<Record<ProductId, number[]>>;
   /** Machines on the market, oldest first. Only on a player's company, and only while there are any. */

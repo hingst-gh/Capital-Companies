@@ -1,5 +1,5 @@
 /** Player commands. Each returns an error string, or null when it succeeded. */
-import { RECIPES } from '../data/recipes.ts';
+import { RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { FEATURES, FEATURE_RULES, costShareOf } from '../data/features.ts';
@@ -8,7 +8,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post, valueOf } from './ledger.ts';
-import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badStock, badSwitch, STOCK_TARGET, badUnitPrice, orNull } from './validate.ts';
+import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badGood, badProduct, badStock, badSwitch, STOCK_TARGET, badUnitPrice, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { surveyCost } from './survey.ts';
 import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
@@ -16,6 +16,7 @@ import { badPaying, pay } from './paying.ts';
 import type { Paying } from './paying.ts';
 import { disposeMachines } from './tick.ts';
 import { addUsed, milliPerMachine, sellToDealer, takeOut, takeUsed, usedCount, weakestMachines, weeksListed } from './usedMachines.ts';
+import { canResearch } from './research.ts';
 import { haulBook } from './carriers.ts';
 import { freightPerUnit } from './economy.ts';
 import { noteHaul } from './routes.ts';
@@ -82,7 +83,7 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
   else if (land.owned > 0 && !isExtraction(recipe)) { post(s.ledger, { land: fee, surveys: -fee }); land.cost += fee; }
   else { post(s.ledger, { ppe: fee, surveys: -fee }); f.book += fee; if (f.depositCost !== undefined) f.depositCost += fee; }
   s.facilities.push(f);
-  policyOf(s, recipe).sell = true;
+  if (!isLab(recipe)) policyOf(s, recipe).sell = true;
   return null;
 }
 
@@ -302,6 +303,19 @@ export function prospect(s: GameState, id: number, auto?: boolean, opts: Paying 
   return null;
 }
 
+/** The product a lab works on, or null for none. Changing it costs nothing, and what the company knows of each product stays. Internal setting. */
+export function setResearch(s: GameState, id: number, product: ProductId | null): Result {
+  const bad = orNull(badProduct)(product);
+  if (bad) return bad;
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!isLab(f.recipe)) return 'Only labs do research';
+  if (product === null) { delete f.researching; return null; }
+  if (!canResearch(product)) return `There is nothing to research about ${RECIPES[product].name}`;
+  f.researching = product;
+  return null;
+}
+
 /**
  * A power plant's peaker reserve: extra output at a higher fuel cost, switched in only while the city's going price is at
  * or above `minPrice` (cents per MWh). Internal setting: applies from the upcoming tick.
@@ -482,7 +496,7 @@ export function setSaas(s: GameState, id: number, pct: number): Result {
  * Public quote: takes effect after the next tick's activation step. Products have one price across the realm.
  */
 export function setCityAskOffset(s: GameState, product: ProductId, city: number, offset: number | null): Result {
-  const bad = badProduct(product) ?? badCity(s, city) ?? orNull(badNumber)(offset);
+  const bad = badGood(product) ?? badCity(s, city) ?? orNull(badNumber)(offset);
   if (bad) return bad;
   if (RECIPES[product].storable) return 'Products have one price across the realm';
   (policyOf(s, product).pendingCityOffset ??= {})[city] = offset === null ? null : Math.min(ASK_OFFSET.most, Math.max(ASK_OFFSET.least, offset));
@@ -494,7 +508,7 @@ export function setCityAskOffset(s: GameState, product: ProductId, city: number,
  * Public quote: takes effect after the next tick's activation step.
  */
 export function setAskPrice(s: GameState, product: ProductId, price: number | null): Result {
-  const bad = badProduct(product) ?? orNull(badUnitPrice)(price);
+  const bad = badGood(product) ?? orNull(badUnitPrice)(price);
   if (bad) return bad;
   policyOf(s, product).pendingAskPrice = price === null ? null : Math.max(1, Math.round(price));
   return null;
@@ -502,7 +516,7 @@ export function setAskPrice(s: GameState, product: ProductId, price: number | nu
 
 /** Public quote: takes effect after the next tick's activation step. */
 export function setAskOffset(s: GameState, product: ProductId, offset: number): Result {
-  const bad = badProduct(product) ?? badNumber(offset);
+  const bad = badGood(product) ?? badNumber(offset);
   if (bad) return bad;
   policyOf(s, product).pendingAskOffset = Math.min(ASK_OFFSET.most, Math.max(ASK_OFFSET.least, offset));
   return null;
@@ -517,7 +531,7 @@ export function setParWeeks(s: GameState, recipe: ProductId, weeks: number): Res
 }
 /** Internal: the most a building type pays for an input, and the lowest quality it accepts. `null` clears a limit. Takes effect next tick. */
 export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, lim: { maxPrice?: number | null; minQ?: number | null }): Result {
-  const bad = badProduct(recipe) ?? badProduct(input) ?? badFields(lim, { maxPrice: orNull(badUnitPrice), minQ: orNull(badNumber) });
+  const bad = badProduct(recipe) ?? badGood(input) ?? badFields(lim, { maxPrice: orNull(badUnitPrice), minQ: orNull(badNumber) });
   if (bad) return bad;
   const all = (s.buyLimits ??= {}), key = `${recipe}:${input}`;
   const cur = { ...all[key] };
@@ -553,7 +567,7 @@ export function setStockAuto(s: GameState, on: boolean): Result {
 }
 /** Internal: how many weeks of unsold output to hold before production stops. Takes effect next tick. */
 export function setStockWeeks(s: GameState, product: ProductId, weeks: number): Result {
-  const bad = badProduct(product) ?? badNumber(weeks);
+  const bad = badGood(product) ?? badNumber(weeks);
   if (bad) return bad;
   policyOf(s, product).stockWeeks = Math.min(K.maxStockWeeks, Math.max(0, Math.round(weeks)));
   return null;
@@ -594,13 +608,13 @@ export function setDirect(s: GameState, good: ProductId, set: { on?: boolean; ma
   return null;
 }
 export function setSell(s: GameState, product: ProductId, sell: boolean): Result {
-  const bad = badProduct(product) ?? badSwitch(sell);
+  const bad = badGood(product) ?? badSwitch(sell);
   if (bad) return bad;
   policyOf(s, product).sell = sell;
   return null;
 }
 export function setAllowImport(s: GameState, product: ProductId, allow: boolean): Result {
-  const bad = badProduct(product) ?? badSwitch(allow);
+  const bad = badGood(product) ?? badSwitch(allow);
   if (bad) return bad;
   policyOf(s, product).allowImport = allow;
   return null;

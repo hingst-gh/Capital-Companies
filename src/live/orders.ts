@@ -59,6 +59,7 @@ const PHRASES: Record<string, Say> = {
   configure: (a, k) => `${k.site(a.id)}: ${parts([a.paused, () => (a.paused ? 'pause' : 'start again')], [a.staffPct, () => `staffing ${n(a.staffPct)}%`], [a.stance, () => `pay ${a.stance}`], [a.maintFloor, () => `upkeep ${part(a.maintFloor)}`], [a.useOptional, () => `optional inputs ${onOff(a.useOptional)}`])}`,
   setSoilCare: (a, k) => `Soil care at ${k.site(a.id)}: ${parts([a.floor, () => `keep at ${part(a.floor)}`], [a.cap, () => `most a week ${limit(a.cap, cash)}`], [a.winterFallow, () => `winter rest ${onOff(a.winterFallow)}`])}`,
   prospect: (a, k) => `Search for a new deposit: ${k.site(a.id)}`,
+  setResearch: (a, k) => `Research at ${k.site(a.id)}: ${a.product === null ? 'none' : k.product(a.product)}`,
   setPeaker: (a, k) => `Extra output at ${k.site(a.id)}: ${a.on ? (a.minPrice === undefined ? 'on' : `from a price of ${price(n(a.minPrice))}`) : 'off'}`,
   setSaas: (a, k) => `Rented software at ${k.site(a.id)}: up to ${n(a.pct)}%`,
   setMachineWant: (a, k) => `Machines at ${k.site(a.id)}: ${whole(a.want)}`,

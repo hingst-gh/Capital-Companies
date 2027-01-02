@@ -9,6 +9,7 @@
  *
  * Where a listed company is in the sum too, the sum stays exact: what that one has is not told either, so nothing can be taken away.
  */
+import { isLab } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { TRANSPORT } from '../../data/transport.ts';
 import type { TerminalKind } from '../../data/transport.ts';
@@ -25,14 +26,16 @@ const traceable = (some: GameState[]): boolean => some.length <= 2 && hides(some
 // --- what can be made -----------------------------------------------------------------------
 /** The companies that `w.realmSites` counts for a product, in one city each. */
 const makersIn = (w: World, id: ProductId, city: number): GameState[] => E.runningOf(w).filter((c) => c.facilities.some((f) => f.recipe === id && (f.city ?? 0) === city));
-/** What the buildings of all companies in a city can make of each product a week, for everybody. Null where it is left out. */
+/** What the buildings of all companies in a city can make of each product a week, for everybody. Null where it is left out. Labs are not in it at all: nobody is told where others do research. */
 export const capacityIn = (w: World, city: number): Partial<Record<ProductId, number | null>> =>
-  Object.fromEntries((Object.entries(w.realmSites ?? {}) as [ProductId, number[]][]).map(([id, at]) => [id, at[city] && traceable(makersIn(w, id, city)) ? null : num(at[city] ?? 0)]));
+  Object.fromEntries((Object.entries(w.realmSites ?? {}) as [ProductId, number[]][]).filter(([id]) => !isLab(id)).map(([id, at]) => [id, at[city] && traceable(makersIn(w, id, city)) ? null : num(at[city] ?? 0)]));
 
 interface Supply { capacity: number | null; /** The part of what is wanted that today's makers cannot make; below zero they make too much. */ room: number | null; /** The part of one private company is in quarters of what is wanted. */ rough: boolean }
 const roomOf = (want: number, made: number): number => (want > 0 ? (want - made) / want : made > 0 ? -1 : 0);
 /** What can be made in the realm and in each city, as `c` is told it. */
 export function supplyFor(c: GameState, id: ProductId, brief: BuildBrief): { all: Supply; cities: Supply[] } {
+  // Nobody buys what a lab does, and nobody is told of the labs of others.
+  if (isLab(id)) { const none: Supply = { capacity: null, room: null, rough: false }; return { all: none, cities: brief.cities.map(() => none) }; }
   const w = E.worldOf(c), people = brief.households, want = people + brief.business;
   const wantIn = (i: number): number => brief.cities[i].demand + (people > 0 ? (brief.business * brief.cities[i].demand) / people : brief.business / Math.max(1, brief.cities.length));
   // What can be shipped is measured against the whole realm: one city often makes it for all.

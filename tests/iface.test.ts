@@ -146,7 +146,7 @@ describe('the catalog', () => {
     // The groups of numbers that may be there. A new one has to be written down here.
     expect(Object.keys(c).sort()).toEqual(['cities', 'climates', 'districts', 'features', 'grades', 'industries', 'laborTiers', 'products', 'rules', 'spans']);
     expect(Object.keys(c.rules).sort()).toEqual(['bonds', 'buildings', 'credit', 'founder', 'freight', 'land', 'selling', 'settings', 'shares', 'tax', 'time', 'work']);
-    expect(Object.keys(c.products[0]).sort()).toEqual(['building', 'consumer', 'graded', 'id', 'industry', 'inputs', 'name', 'soldIn', 'storable', 'unitLabel']);
+    expect(Object.keys(c.products[0]).sort()).toEqual(['building', 'consumer', 'graded', 'id', 'industry', 'inputs', 'name', 'researchable', 'soldIn', 'storable', 'unitLabel']);
   });
 });
 

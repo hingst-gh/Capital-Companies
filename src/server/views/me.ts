@@ -10,7 +10,7 @@ import { K } from '../../data/constants.ts';
 import { FEATURE_IDS, FEATURE_RULES } from '../../data/features.ts';
 import { D, F } from '../../data/finance.ts';
 import { isConsumerProduct } from '../../data/households.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { tunedRecipes } from '../../data/balance.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
@@ -119,20 +119,21 @@ function costsView(c: GameState, f: Facility) {
     sale: num(Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(c, f)) + E.saleProceeds(v.land)),
   };
 }
-/** What one unit takes and costs to make at today's bids and this building's crew, and what is left of our price. Null for a store, which makes nothing. */
+/** What one unit takes and costs to make at today's bids and this building's crew, and what is left of our price: a lab's work has none. Null for a store, which makes nothing. */
 function unitCostView(c: GameState, f: Facility) {
   if (isStore(f.recipe)) return null;
   const units = E.capacityOf(f, c.tick + 1) / 1000, wages = E.weeklyWages(f), hours = E.weeklyHours(f), some = (x: number): number => shown(x, x >= 100 ? 1 : x >= 1 ? 2 : 3);
   const parts = tunedRecipes()[f.recipe].inputs.filter((i) => !i.optional || f.useOptional).map((i) => { const bid = E.buyUnitPrice(c, i.productId); return { id: i.productId, qty: i.qty, bid, cost: i.qty * bid }; });
-  const materials = parts.reduce((a, p) => a + p.cost, 0), labor = units > 0 ? wages / units : null, price = E.sellUnitPrice(c, f.recipe, f.lastQuality || K.marketQuality);
+  const materials = parts.reduce((a, p) => a + p.cost, 0), labor = units > 0 ? wages / units : null, price = isLab(f.recipe) ? null : E.sellUnitPrice(c, f.recipe, f.lastQuality || K.marketQuality);
   return {
     inputs: parts.map((p) => ({ product: p.id, qty: some(p.qty), bid: num(p.bid), cost: num(Math.round(p.cost)) })), materials: num(Math.round(materials)),
     labor: { hours: units > 0 ? some(hours / units) : null, perHour: hours > 0 ? num(Math.round(wages / hours)) : null, cost: labor === null ? null : num(Math.round(labor)) },
-    total: labor === null ? null : num(Math.round(materials + labor)), price: num(price), left: labor === null ? null : num(Math.round(price - materials - labor)),
+    total: labor === null ? null : num(Math.round(materials + labor)), price: num(price), left: labor === null || price === null ? null : num(Math.round(price - materials - labor)),
   };
 }
 /** Whether ten points more or fewer of the crew would pay better if all of the output sold. */
 function staffHint(c: GameState, f: Facility): 'more' | 'fewer' | 'right' {
+  if (isLab(f.recipe)) return 'right'; // it earns nothing by itself, so how fast it should go is the player's choice
   const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax, now = pay(staff);
   return pay(staff + 10) > now ? 'more' : pay(staff - 10) > now ? 'fewer' : 'right';
 }
@@ -166,6 +167,8 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     crop: crop && { ...pick(crop, 'qty', 'cost'), weeksToHarvest: num(E.weeksToHarvest(f)) },
     // A search under way: when it ends, never what it will find.
     search: f.prospect ? { weeksLeft: f.prospect.ticksLeft } : null,
+    /** A lab: the product it researches, and what a week at full work adds to our own research on it, as a share of the bar. Its crew and costs are where every building has them. */
+    lab: isLab(f.recipe) ? { product: f.researching ?? null, perWeek: f.researching ? num(E.researchOf(c, f.recipe, E.capacityOf(f, c.tick + 1), f.researching)) : null } : null,
     peaker: f.peaker ? pick(f.peaker, 'on', 'minPrice') : null,
     machines: machinesView(c, f),
     /** Closed for retooling: what it will make, the level it reopens at, and the weeks left. */
@@ -194,7 +197,7 @@ function shelfView(c: GameState, id: ProductId) {
 }
 function productsView(c: GameState, months: Months) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
-  const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
+  const mine = new Set<ProductId>(c.facilities.flatMap((f) => (isLab(f.recipe) ? [] : [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])])));
   for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand, c.history.at(-1)?.bought]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
   const view = (id: ProductId) => {
     const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), q = h?.quality ?? K.marketQuality;
@@ -216,7 +219,7 @@ function productsView(c: GameState, months: Months) {
       marketing: { remembered: num(c.brand?.[id] ?? 0), lift: num(E.brandLiftOf(c, id)) },
     };
   };
-  return Object.fromEntries(ALL_PRODUCT_IDS.filter((id) => mine.has(id)).map((id) => [id, view(id)]));
+  return Object.fromEntries(ALL_PRODUCT_IDS.filter((id) => mine.has(id) && !isLab(id)).map((id) => [id, view(id)]));
 }
 /** For each kind of building: the inputs it buys, the limits set and what is on offer today, delivered to where we need it. */
 function buyingView(c: GameState) {
@@ -234,12 +237,17 @@ function buyingView(c: GameState) {
 }
 
 /**
- * Our own research, by product, for what we make or have researched, and the part it is of the product's quality (`weight`). A product is there only while
- * research counts for it, which our own goods show anyway. It tells nothing of other companies: not their levels, nor who is ahead, nor how far.
+ * Our own research, by product, for what we make or have researched. `quality` is the level we hold, in whole points, and
+ * `weight` is the part it is of the product's quality, 0 while research does not count for it. `share` is our part of all research
+ * done on it last week, and `history` both by week, oldest first. A product we only make is there while research counts for it, which our own goods show anyway.
+ * It tells nothing of other companies beyond that part: not their levels, nor who is ahead, nor how far, nor how the bar moves.
  */
-function researchView(c: GameState): Partial<Record<string, { quality: number | null; weight: number | null }>> {
-  const ids = [...new Set([...c.facilities.map((f) => f.recipe), ...Object.keys(c.research ?? {}) as ProductId[]])].filter((id) => E.researchShare(c, id) > 0);
-  return Object.fromEntries(ids.map((id) => [id, { quality: num(E.researchQuality(c, id)), weight: num(E.researchShare(c, id)) }]));
+function researchView(c: GameState) {
+  const made = c.facilities.map((f) => f.recipe).filter((id) => E.researchShare(c, id) > 0), ids = new Set([...made, ...Object.keys(c.research ?? {}), ...Object.keys(c.researchLog ?? {})] as ProductId[]);
+  return Object.fromEntries(ALL_PRODUCT_IDS.filter((id) => ids.has(id)).map((id) => {
+    const weeks = c.researchLog?.[id] ?? [], last = weeks.at(-1);
+    return [id, { quality: num(E.researchQuality(c, id)), weight: num(E.researchShare(c, id)), share: last?.tick === c.tick ? num(last.share) : 0, history: weeks.map((x) => pick(x, 'tick', 'own', 'share')) }];
+  }));
 }
 
 /** A week that lies ahead if nobody touches the target again. Quantities in milli-units, money in cents. */

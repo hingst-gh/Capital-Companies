@@ -9,7 +9,7 @@
  *  6. Each company's remaining sales, accruals, interest, tax and periodic closes (`close`; `frozenWeek` for frozen ones, which go first).
  *  7. Land, then ratings, bonds and shares, then next week's market prices.
  */
-import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
+import { RECIPES, ALL_PRODUCT_IDS, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { F, revolverSpread } from '../data/finance.ts'; // capital-markets:
@@ -55,7 +55,8 @@ import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, world
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { withResearch } from './research.ts';
+import { researchWeek, withResearch } from './research.ts';
+import type { LabWork } from './research.ts';
 import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
@@ -637,7 +638,7 @@ export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> 
   const needs = new Map<ProductId, number>();
   for (const f of s.facilities) {
     const cap = capacityOf(f, tick);
-    if (cap <= 0) continue;
+    if (cap <= 0 || (isLab(f.recipe) && !f.researching)) continue;
     for (const i of inputsOf(f)) {
       if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
       needs.set(i.productId, (needs.get(i.productId) ?? 0) + Math.ceil(cap * i.qty));
@@ -665,7 +666,7 @@ function customAllowance(s: GameState, id: ProductId, city: number, tick: number
 /** What each city's sites made this tick of products that sell only locally, after own use. */
 type LocalMade = Map<string, number>;
 
-function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>): void {
+function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>, studied?: LabWork): void {
   const def = t.def;
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
@@ -684,9 +685,13 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     local.set(key, (local.get(key) ?? 0) + open);
     return;
   }
+  // A lab works for its own company alone: nobody has to buy what it does, and all of it is this week's.
+  const lab = isLab(f.recipe);
+  if (lab && (s.ai || !f.researching)) { f.lastNote = 'Nothing to research'; return; }
   let limit = cap;
   let note = '';
-  if (!def.storable) {
+  if (lab) { /* its crew, machines and inputs are its only limits */ }
+  else if (!def.storable) {
     const made = pool.get(f.recipe)?.qty ?? 0;
     const demand = sellsLocally(f.recipe)
       ? Math.max(0, Math.max(0, (needLeft.get(f.recipe) ?? 0) - (serviceYield?.get(f.recipe) ?? 0)) + customAllowance(s, f.recipe, f.city ?? 0, tick) - (local.get(`${f.city ?? 0}:${f.recipe}`) ?? 0))
@@ -763,6 +768,14 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     if (t.freight > 0) { payHaul(s, t); site.materials += t.freight; }
     out.cost += t.lot.cost;
     site.materials += valueOf(t.lot.qty, priceOf(s, i.productId));
+  }
+  if (lab) {
+    // What it used is a cost of the week. What it found out is counted once every company has run its week (`researchWeek`).
+    if (out.cost > 0) post(s.ledger, { cogs: out.cost, inventory: -out.cost });
+    const work = studied?.get(f.researching!) ?? new Map<ProductId, number>();
+    studied?.set(f.researching!, work.set(f.recipe, (work.get(f.recipe) ?? 0) + runs));
+    wearMachines(f, f.lastUtil);
+    return;
   }
   const w = qualityWeightsOf(f.recipe);
   let chem = 0;
@@ -875,7 +888,7 @@ export function goodMarginQuote(s: GameState, g: ProductId, city: number): numbe
 function makersQuality(s: GameState, g: ProductId): number {
   let q = 0, n = 0;
   for (const c of computersOf(worldOf(s))) { const h = c.inv[g]; if (h && h.qty > 0 && makes(c, g)) { q += h.quality * h.qty; n += h.qty; } }
-  return Math.max(makerQuality(g), n > 0 ? q / n : 0);
+  return Math.max(makerQuality(s, g), n > 0 ? q / n : 0);
 }
 /** The same good's shelf price, what it costs delivered and its quality. */
 function goodQuote(s: GameState, g: ProductId, city: number): { unit: number; cost: number; quality: number } | null {
@@ -1246,6 +1259,8 @@ interface Run {
   soldLocal: Record<string, number>;
   /** True when other companies share the realm, so company-to-company sales clear together. */
   joint: boolean;
+  /** What its labs did. */
+  studied: LabWork;
 }
 
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
@@ -1264,7 +1279,7 @@ export function packState(s: GameState): GameState {
 /** A company's empty week, or what it has traded since the last tick. */
 function newRun(c: GameState, at: number): Run {
   const e = c.early;
-  return { at, draw: 0, c, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0), revolverBefore: c.ledger.revolver, needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: e?.revenue ?? 0, soldLocal: e?.soldLocal ?? {}, joint: false };
+  return { at, draw: 0, c, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0), revolverBefore: c.ledger.revolver, needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: e?.revenue ?? 0, soldLocal: e?.soldLocal ?? {}, joint: false, studied: new Map() };
 }
 // 1. Quote activation and timers.
 function begin(c: GameState, at: number): Run {
@@ -1524,7 +1539,7 @@ function produce(run: Run, tick: number): void {
     equip(s, f);
     subscribe(s, f);
     rentUpgradeSeats(s, f);
-    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
+    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par, run.studied);
     expireMachines(s, f);
     maintain(s, f);
     wearSoil(f, f.lastUtil, tick);
@@ -1546,10 +1561,15 @@ function produce(run: Run, tick: number): void {
     }
     if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {
       const demand = f.lastNote.startsWith('Limited');
+      // What a lab does not do has no price.
+      if (isLab(f.recipe)) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${f.lastNote.toLowerCase()}`,
+        note: f.researching ? 'An input ran out, so the lab stood idle part of the week.' : 'Its crew is paid with nothing to work on. Choose the product it researches, or pause it.' });
+      else {
       const lost = -valueOf(Math.round(capacityOf(f, tick) * (1 - f.lastUtil)), priceOf(s, f.recipe));
       s.exceptions.push({ level: 'warn', role: demand ? 'CMO' : 'CPO', facilityId: f.id, amount: lost, perWeek: true,
         text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${demand ? 'weak demand' : f.lastNote.toLowerCase()}`,
         note: demand ? (sellsLocally(f.recipe) ? `Households in ${s.cities?.[f.city ?? 0]?.name ?? 'this city'} buy no more at our price. Cut the price or the crew.` : 'Buyers take less at our ask. Cut the price or the crew.') : 'An input ran out, so the line stood idle part of the week.' });
+      }
     }
     if (f.buildTicksLeft === 0 && !f.paused && (f.laborFill ?? 1) < 0.98)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
@@ -1917,7 +1937,7 @@ function clearExchange(s: GameState, runs: Run[]): Partial<Record<ProductId, num
   interface Offer { r: number; h: Holding; left: number; unit: number; score: number }
   for (const id of ALL_PRODUCT_IDS) {
     // Shelf space is used by the store that opened it, never traded.
-    if (isStore(id)) continue;
+    if (isStore(id) || isLab(id)) continue;
     const consumer = isConsumerProduct(id);
     const storable = RECIPES[id].storable;
     // What companies bought through the exchange is matched to sellers here; stock bought straight from a company already changed hands.
@@ -2300,6 +2320,7 @@ export function advanceTick(s: GameState): void {
   }
   for (const run of still) frozenWeek(run, tick);
   for (const run of runs) close(run, tick);
+  researchWeek(s, tick, new Map(runs.filter((r) => r.studied.size > 0).map((r) => [r.c, r.studied])));
   closeTraded(s, matched, tick);
   // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
   for (const c of humansOf(s)) if (!c.frozen) idleLandStep(c);

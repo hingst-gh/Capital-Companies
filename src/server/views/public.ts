@@ -3,7 +3,7 @@ import { K } from '../../data/constants.ts';
 import { BBB, GRADE_NAMES } from '../../data/finance.ts';
 import { HOUSEHOLD_CLASSES, isConsumerProduct } from '../../data/households.ts';
 import { DISTRICT_IDS, LAND } from '../../data/land.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
 import { TRANSPORT } from '../../data/transport.ts';
@@ -30,7 +30,7 @@ export const ratingOf = (c: GameState) => ({ grade: GRADE_NAMES[c.credit?.grade 
 function productsOf(c: GameState): ProductId[] {
   const sold = new Set<ProductId>();
   for (const f of c.facilities) if (f.buildTicksLeft === 0) { if (isStore(f.recipe)) for (const id of merchOf(f.recipe)) sold.add(id); else if (c.policy[f.recipe]?.sell) sold.add(f.recipe); }
-  return ALL_PRODUCT_IDS.filter((id) => sold.has(id));
+  return ALL_PRODUCT_IDS.filter((id) => sold.has(id) && !isLab(id));
 }
 /** What most of its finished buildings have in common; the lowest wins a tie. Null before the first is finished. */
 function mostOf<T extends string | number>(c: GameState, of: (f: GameState['facilities'][number]) => T): T | null {

@@ -64,6 +64,7 @@ const ORDERS = {
   configure: setting(['id'], ofBuilding(queued(E.configure, 'id', ['staffPct?', 'stance?', 'paused?', 'maintFloor?', 'useOptional?']))),
   setSoilCare: setting(['id'], ofBuilding(queued(E.setSoilCare, 'id', ['floor?', 'cap?', 'winterFallow?']))),
   prospect: ofBuilding(queued(E.prospect, 'id', 'auto?', ['credit?'])),
+  setResearch: setting(['id'], ofBuilding(queued(E.setResearch, 'id', 'product'))),
   setPeaker: setting(['id'], ofBuilding(queued(E.setPeaker, 'id', 'on', 'minPrice?'))),
   setSaas: setting(['id'], ofBuilding(queued(E.setSaas, 'id', 'pct'))),
   // Machines

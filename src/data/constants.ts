@@ -212,7 +212,17 @@ export const K = {
    * The part of a product's quality that is research, once a company in the realm has researched it: from the simplest product to the most
    * complex. The other parts shrink in proportion. `least`: a level below this share of the bar counts as none.
    */
-  research: { weightMin: 0.05, weightMax: 0.30, least: 1e-6 },
+  research: {
+    weightMin: 0.05, weightMax: 0.30, least: 1e-6,
+    /** What a level-1 lab with a full crew and all its inputs adds in a week, as a share of the bar, for a company that is at the bar. */
+    weekShare: 0.005,
+    /** How many times as fast a company at level 0 moves. It falls in a straight line to 1 at the bar. */
+    speedFromZero: 10,
+    /** The level computer-run makers count as having. They run no labs, hold nothing and never set the bar. */
+    computerLevel: 0.55,
+    /** Weeks of a company's own research that are kept to look back on. */
+    historyWeeks: 52,
+  },
 
   // --- market ----------------------------------------------------------------
   depthMultiple: 200,

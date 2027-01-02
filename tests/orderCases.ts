@@ -110,6 +110,9 @@ export interface Order {
 const on = (id: ProductId, ...rest: unknown[]): Order => ({ args: (s) => [at(s, id).id, ...rest] });
 const welcome = (s: GameState): void => { s.founder!.welcomeUntil = s.tick + 5; };
 const putUp = (s: GameState): void => { expect(E.listMachines(s, at(s, 'M17').id, 1)).toBeNull(); };
+/** A lab, which the world of `makeWorld` has none of. */
+export const LAB: ProductId = 'T14';
+const lab = (s: GameState): void => { expect(E.build(s, LAB, 0)).toBeNull(); at(s, LAB).buildTicksLeft = 0; };
 const plain = (...args: unknown[]): Order => ({ args: () => args });
 /**
  * Every order a player can give. Left out on purpose are arguments that are not the player's to send: `realm` of `callBond` and `sellHeldBond`, `owner` of
@@ -122,6 +125,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   unlistMachines: { args: (s) => [1, at(s, 'M17').id, { credit: 1000_00 }], prepare: putUp }, sellListedNow: { args: () => [1], prepare: putUp },
   switchProduct: [on('M17', 'M18', 'pay', { credit: 1000_00 }), on('M17', 'M18', 'close', { credit: 1000_00 })],
   divest: on('F18', 1), setSoilCare: on('F1', { floor: 0.5, cap: 1000_00, winterFallow: true }), prospect: [on('M1'), on('M1', true, { credit: 1000_00 })], setPeaker: on('E3', true, 5000),
+  setResearch: [{ args: (s) => [at(s, LAB).id, 'M17'], prepare: lab }, { args: (s) => [at(s, LAB).id, null], prepare: (s) => { lab(s); expect(E.setResearch(s, at(s, LAB).id, 'M17')).toBeNull(); } }],
   configure: ['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: true })),
   setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),
   setAskPrice: [plain('F18', 5000), plain('M17', 5000)], setAskOffset: [plain('F18', 0.02), plain('M17', 0.02)], setParWeeks: plain('M17', 3),

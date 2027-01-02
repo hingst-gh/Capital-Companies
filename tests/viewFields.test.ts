@@ -203,9 +203,22 @@ describe('the page of a building', () => {
     const c = small(), research = () => own(c).research;
     expect(research()).toEqual({});
     c.research = { M17: 1, F1: 1 }; E.resettleResearch(E.worldOf(c));
-    expect(research()).toEqual(Object.fromEntries((['F1', 'M17'] as ProductId[]).map((id) => [id, { quality: 100, weight: E.researchShare(c, id) }])));
+    expect(research()).toEqual(Object.fromEntries((['F1', 'M17'] as ProductId[]).map((id) => [id, { quality: 100, weight: E.researchShare(c, id), share: 0, history: [] }])));
     E.settleResearch(E.worldOf(c), 'M17', new Map([[c.rivals![0], 3]])); // somebody else is far ahead: our own number is all that tells
-    expect(research().M17).toEqual({ quality: 33, weight: E.researchWeightOf('M17') });
+    expect(research().M17).toEqual({ quality: 33, weight: E.researchWeightOf('M17'), share: 0, history: [] });
+    // The weeks behind it, and our part of the last of them only when there was one.
+    const weeks = [{ tick: c.tick - 1, own: 30, share: 20 }, { tick: c.tick, own: 33, share: 40 }];
+    c.researchLog = { M17: weeks }; expect(research().M17).toMatchObject({ share: 40, history: weeks });
+    c.researchLog = { M17: weeks.slice(0, 1) }; expect(research().M17).toMatchObject({ share: 0, history: weeks.slice(0, 1) });
+  });
+  it('says of a lab what it works on and what a week of that adds, and of no other building', () => {
+    const c = small(); expect(E.build(c, 'T14', 0)).toBeNull();
+    const f = at(c, 'T14'), view = () => own(c).facilities.find((x) => x.id === f.id)!; f.buildTicksLeft = 0; f.machines = [{ n: E.normalMachines('T14', 1), q: 50 }]; f.laborFill = 1;
+    expect([view().lab, view().staffHint]).toEqual([{ product: null, perWeek: null }, 'right']);
+    expect(E.setResearch(c, f.id, 'M17')).toBeNull();
+    expect(view().lab).toEqual({ product: 'M17', perWeek: E.researchOf(c, 'T14', E.capacityOf(f, c.tick + 1), 'M17') });
+    expect(view().lab!.perWeek).toBeGreaterThan(0);
+    expect(own(c).facilities.filter((x) => x.recipe !== 'T14').every((x) => x.lab === null)).toBe(true);
   });
   it.each(KINDS)('%s: hours, room, hint, software, climate and the next slot', (id) => {
     const f = at(s, id), v = site(s, id), auto = E.automationOf(f), staff = E.staffPctOf(f), pay = (p: number) => E.estimate(s, id, f.level, p, false, auto, f.city ?? 0).pretax;

@@ -1,15 +1,15 @@
 /**
  * Research: for each product, how far a company's own knowledge of making it has come. It is stored as a share of the bar, and the bar is
  * always 1: the highest level among the companies that count (`countsForBar`). Once one of those holds any, research is a part of the
- * quality of the product for everybody; until then quality is exactly what it is without it. Nothing earns research yet.
+ * quality of the product for everybody; until then quality is exactly what it is without it. Labs earn it (`isLab`), each for one product.
  */
-import { researchWeightOf } from '../data/balance.ts';
+import { researchWeightOf, tunedRecipes } from '../data/balance.ts';
 import { K } from '../data/constants.ts';
 import { ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { companiesOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
-import type { GameState } from './state.ts';
+import type { GameState, ResearchWeek } from './state.ts';
 
 // --- the rules on who counts -----------------------------------------------------------------------
 /** Whose research sets the bar: every company but those frozen while their player is away (`freeze.ts`). They keep theirs. Everything that looks across the realm asks here. */
@@ -30,15 +30,58 @@ export const researchedAnywhere = (c: GameState, id: ProductId): boolean => worl
 /** The part of the product's quality that is research as things stand: nothing while nobody has researched it. */
 export const researchShare = (c: GameState, id: ProductId): number => (researchedAnywhere(c, id) ? researchWeightOf(id) : 0);
 
+const points = (level: number): number => Math.round(level * 100);
+const mixed = (quality: number, w: number, research: number): number => (1 - w) * quality + w * research;
 /**
  * Adds research to a product's quality. `quality` is the sum of all other parts; upgrades that add points and the gap of computer-run companies come after.
- * With no research about, it goes back untouched, to the last bit.
- * For a computer-run company research is neutral for now: step 2 (labs) puts it a fixed distance below the bar here instead.
+ * With no research about, it goes back untouched, to the last bit. A computer-run company counts as being at a fixed level. Anybody else has what they hold, which
+ * may be nothing: no level is given to all.
  */
 export function withResearch(c: GameState, id: ProductId, quality: number): number {
-  if (c.ai) return quality;
   const w = researchShare(c, id);
-  return w > 0 ? (1 - w) * quality + w * researchQuality(c, id) : quality;
+  return w > 0 ? mixed(quality, w, c.ai ? points(K.research.computerLevel) : researchQuality(c, id)) : quality;
+}
+/** The same for what a computer-run company makes, whoever asks. */
+export function withComputerResearch(c: GameState, id: ProductId, quality: number): number {
+  const w = researchShare(c, id);
+  return w > 0 ? mixed(quality, w, points(K.research.computerLevel)) : quality;
+}
+
+// --- labs -----------------------------------------------------------------------------------------
+/** What a lab can work on: whatever has a part of its quality that is research. */
+export const canResearch = (id: ProductId): boolean => researchWeightOf(id) > 0;
+/** How many times as fast research goes at a level, 0 to 1, as at the bar. */
+export const researchSpeed = (level: number): number => K.research.speedFromZero + (1 - K.research.speedFromZero) * Math.min(1, Math.max(0, level));
+/** What `units` of a lab's work (milli-units of its recipe) add to a company's research on a product at the level it has now, as a share of the bar. */
+export const researchOf = (c: GameState, lab: ProductId, units: number, id: ProductId): number => (units / tunedRecipes()[lab].capacityMilli) * K.research.weekShare * researchSpeed(researchLevel(c, id));
+/**
+ * The week's research, once every company in the world has run its week: `done` is what the labs of each one worked, in milli-units by product and recipe of
+ * the lab. All of it is counted at the levels the week began with, before any bar moves, so the order of companies cannot matter.
+ */
+export function researchWeek(w: World, tick: number, done: ReadonlyMap<GameState, LabWork>): void {
+  const shares = new Map<GameState, Map<ProductId, number>>();
+  for (const id of new Set([...done.values()].flatMap((work) => [...work.keys()]))) {
+    const added = new Map<GameState, number>();
+    for (const [c, work] of done) { const x = work.get(id); if (x) added.set(c, [...x].reduce((a, [lab, units]) => a + researchOf(c, lab, units, id), 0)); }
+    // Summed by size, so that the last bit of the sum does not depend on the order either.
+    const all = [...added.values()].sort((a, b) => a - b).reduce((a, x) => a + x, 0);
+    settleResearch(w, id, added);
+    for (const [c, x] of added) if (all > 0) shares.set(c, (shares.get(c) ?? new Map()).set(id, Math.round((100 * x) / all)));
+  }
+  for (const c of companiesOf(w)) if (!c.ai && !c.frozen) keepHistory(c, tick, shares.get(c) ?? new Map());
+}
+/** The work of a company's labs in a week: for each product researched, milli-units by recipe of the lab. */
+export type LabWork = Map<ProductId, Map<ProductId, number>>;
+/** Writes down the week for every product it holds research on or worked on, and forgets what is too long ago. */
+function keepHistory(c: GameState, tick: number, shares: ReadonlyMap<ProductId, number>): void {
+  if (!c.research && !c.researchLog && !shares.size) return;
+  const log: Partial<Record<ProductId, ResearchWeek[]>> = {}, now = new Set([...Object.keys(c.research ?? {}), ...shares.keys()]);
+  for (const id of ALL_PRODUCT_IDS) {
+    const weeks = (c.researchLog?.[id] ?? []).filter((x) => x.tick > tick - K.research.historyWeeks);
+    if (now.has(id)) weeks.push({ tick, own: researchQuality(c, id), share: shares.get(id) ?? 0 });
+    if (weeks.length) log[id] = weeks;
+  }
+  if (Object.keys(log).length) c.researchLog = log; else delete c.researchLog;
 }
 
 // --- the bar --------------------------------------------------------------------------------------
@@ -83,6 +126,7 @@ export function returnResearch(c: GameState): void {
  * reset it counts in what the company sells for, like its other assets, and at a wipe of the account everything goes to the government.
  */
 export function releaseResearch(c: GameState): void {
+  delete c.researchLog;
   if (!c.research) return;
   delete c.research;
   resettleResearch(worldOf(c));

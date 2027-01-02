@@ -4,7 +4,8 @@
  * what is wrong, or null. An id that is looked up in a list of the state (a building, a plot, a bond) needs no check here:
  * nothing matches a bad one.
  */
-import { RECIPES } from '../data/recipes.ts';
+import { RECIPES, isLab } from '../data/recipes.ts';
+import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import type { GameState } from './state.ts';
 
@@ -38,6 +39,8 @@ export const badTenure = badChoice(['buy', 'rent']);
 /** Null clears the setting. */
 export const orNull = (check: Check): Check => (x) => (x === null ? null : check(x));
 export const badProduct: Check = (x) => (typeof x === 'string' && Object.hasOwn(RECIPES, x) ? null : 'No such product');
+/** A product that changes hands. Research does not: a lab does it for its own company. */
+export const badGood: Check = (x) => badProduct(x) ?? (isLab(x as ProductId) ? 'Research is not bought or sold' : null);
 export const badCity = (s: GameState, x: unknown): string | null => (Number.isInteger(x) && s.cities?.[x as number] ? null : 'No such city');
 
 /** Checks the fields of a settings object. A field that is left out passes, and so does one the action does not know: it is never read. */

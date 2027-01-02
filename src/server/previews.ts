@@ -46,6 +46,7 @@ const published = <F extends Run, const A extends Arg[]>(run: F, ...args: A): Ty
 const checked = <T extends PreviewType>(checks: Record<string, Check>, type: T): T => ({ ...type, checks });
 const about = <T extends PreviewType>(refers: Record<string, Kind>, type: T): T => ({ ...type, refers });
 
+const researching: Check = (x) => badProduct(x) ?? (E.canResearch(x as ProductId) ? null : 'There is nothing to research about it');
 const side = badChoice(['buy', 'sell']), level: Check = (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 1000 ? null : 'Enter a whole number of levels'), city: Check = (x, c) => badCity(c, x);
 /** What a purchase needs beyond cash, and what there is to cover it. */
 const fundsOf = (v: E.Funds) => pick(v, 'cashShort', 'creditAvailable', 'canIssueBond');
@@ -78,16 +79,20 @@ function complexityAfter(c: GameState, order: (x: GameState) => string | null, b
 }
 
 // --- buildings and land -------------------------------------------------------------------------
+/** The return on a building: none for a lab, which only costs. */
+const returnOf = (e: E.Estimate): number | null => (e.lab ? null : num(e.roic));
 const estimateOf = (e: E.Estimate) => ({
-  ...pick(e, 'machineQ', 'landUnits', 'district', 'tenure', 'roic', 'demandLimited'), ...pickCents(e, 'capex', 'machines', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax'),
+  ...pick(e, 'machineQ', 'landUnits', 'district', 'tenure', 'demandLimited'), ...pickCents(e, 'capex', 'machines', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax'),
   stock: cents(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: cents(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
+  roic: returnOf(e),
+  /** A lab: what it costs a week, and what a week of its work adds to our own research on the product asked about, as a share of the bar; null when none was named. */ ...(e.lab ? { lab: { cost: cents(e.lab.cost), research: num(e.lab.research) } } : {}),
   /** How many weeks a new one takes to gain its customers; not there for what sells in full at once. */ ...(e.opening ? { opening: pick(e.opening, 'weeks') } : {}),
 });
-const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
+const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure; researching?: ProductId }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */
-function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number } & E.Paying = {}) {
+function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number; /** For a lab: what it would research. */ researching?: ProductId } & E.Paying = {}) {
   const plot = site.plotId === undefined ? undefined : c.plots?.find((p) => p.id === site.plotId), where = plot?.city ?? city ?? E.bestCityFor(c, recipe);
-  const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, spot), brief = E.buildBrief(c, recipe), supply = supplyFor(c, recipe, brief), need = landUnits(recipe, 1);
+  const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, { ...spot, researching: site.researching }), brief = E.buildBrief(c, recipe), supply = supplyFor(c, recipe, brief), need = landUnits(recipe, 1);
   const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.trialWorld(c), recipe, where, site);
   const payNow = plot ? shell + E.plotShortfall(c, plot, need, tenure) : E.nextBuildCost(c, recipe, where, spot), fits = (at: number): boolean => !!E.districtOf(c, at, e.district);
   return {
@@ -95,8 +100,8 @@ function build(c: GameState, recipe: ProductId, city?: number, site: { district?
     complexity: complexityAfter(c, (x) => E.build(x, recipe, where, { ...site, credit: undefined }), (x) => x.facilities.at(-1)),
     /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. With `rough` what one private company can make is in quarters of what is wanted, and never more than all of it: see `views/room.ts`. */
     market: { ...pick(brief, 'local', 'tier', 'households', 'business'), ...supply.all },
-    cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'price', 'wage', 'free'), ...supply.cities[i], roic: num(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure }).roic) })),
-    districts: DISTRICT_IDS.filter((id) => E.districtOf(c, where, id)).map((id) => ({ id, land: terms(E.quoteLand(c, where, id, need)), roic: num(at(c, recipe, where, { district: id, tenure }).roic) })),
+    cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'price', 'wage', 'free'), ...supply.cities[i], roic: returnOf(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure })) })),
+    districts: DISTRICT_IDS.filter((id) => E.districtOf(c, where, id)).map((id) => ({ id, land: terms(E.quoteLand(c, where, id, need)), roic: returnOf(at(c, recipe, where, { district: id, tenure })) })),
   };
 }
 /** A building made one level larger, or automated by one more level: the bill, the weeks it is closed for and the load afterwards. */
@@ -132,7 +137,7 @@ const productTree = () => E.productTree().map((t) => ({ ...pick(t, 'type', 'name
 /** Every kind of building in its best city, or in one: what it costs and returns. */
 const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
   const b = E.buildBrief(c, id), supply = supplyFor(c, id, b), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
-  return { recipe: id, city: where, capex: num(e.capex), roic: num(e.roic), ...pick(b.local ? supply.cities[where] : supply.all, 'room', 'rough') };
+  return { recipe: id, city: where, capex: num(e.capex), roic: returnOf(e), ...pick(b.local ? supply.cities[where] : supply.all, 'room', 'rough') };
 });
 const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure, opts: E.Paying = {}) => {
   const q = E.quoteLand(c, where, district, units);
@@ -313,7 +318,7 @@ function wipe(c: GameState) {
 }
 
 const PREVIEW_LIST = {
-  build: about({ plotId: 'plot' }, checked({ recipe: badProduct, city, district: badChoice(DISTRICT_IDS), tenure: badTenure }, staged(build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?']))),
+  build: about({ plotId: 'plot' }, checked({ recipe: badProduct, city, district: badChoice(DISTRICT_IDS), tenure: badTenure, researching }, staged(build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?', 'researching?']))),
   expand: about({ id: 'building' }, staged(expand, 'id', ['credit?'])),
   automate: about({ id: 'building' }, staged(automate, 'id', ['credit?'])),
   buildList: checked({ city }, staged(buildList, 'city?')),

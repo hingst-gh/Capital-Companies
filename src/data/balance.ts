@@ -13,7 +13,7 @@
  *      facility earns the target return for its complexity at reference prices. Recipes with
  *      no required inputs get their capacity solved instead.
  */
-import { RECIPES, ALL_PRODUCT_IDS } from './recipes.ts';
+import { RECIPES, ALL_PRODUCT_IDS, isLab } from './recipes.ts';
 import type { ProductId, RecipeDefinition } from './recipes.ts';
 import { K, tuningVersion, machineCostRate } from './constants.ts';
 import type { TierKey } from './constants.ts';
@@ -82,10 +82,10 @@ export function qualityWeightsOf(id: ProductId): RecipeDefinition['qualityWeight
 }
 /** How complex a product is, 0 to 1, by the weeks it takes to learn. */
 const complexityOf = (def: RecipeDefinition): number => Math.min(1, Math.max(0, (def.baseStudyTicks - 4) / 44));
-/** The part of a product's quality that is research once somebody has researched it: more for a complex product, none for one without quality. The weights above share the rest. */
+/** The part of a product's quality that is research once somebody has researched it: more for a complex product, none for one without quality and for a lab, which makes no product. The weights above share the rest. Labs can work on any product where it is above 0. */
 export function researchWeightOf(id: ProductId): number {
   const def = RECIPES[id], { weightMin, weightMax } = K.research;
-  return def.qualityModel === 'QUALITYLESS_CAPACITY' ? 0 : weightMin + (weightMax - weightMin) * complexityOf(def);
+  return def.qualityModel === 'QUALITYLESS_CAPACITY' || isLab(id) ? 0 : weightMin + (weightMax - weightMin) * complexityOf(def);
 }
 /**
  * What a crop in the ground costs a farm, as a share of revenue: the money spent on tending sits in the field for the

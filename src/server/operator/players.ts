@@ -16,6 +16,7 @@ import { companyById, humansOf, removeCompany } from '../../engine/realm.ts';
 import { terminalsOf } from '../../engine/routes.ts';
 import type { GameState } from '../../engine/state.ts';
 import { linkRealm } from '../../engine/tick.ts';
+import { nameStarter } from '../starter.ts';
 
 const sum = <T>(xs: T[], of: (x: T) => number): number => xs.reduce((a, x) => a + of(x), 0);
 
@@ -117,6 +118,7 @@ export function removePlayers(w: GameState): PlayersGone {
     delete w.gone![key]; // nobody ever saw it
     gov.wipeStarts! -= K.startingPersonalCash; // nor did anybody get this money
   }
+  nameStarter(w);
   // What was bought and sold since the last week is of companies that are gone.
   delete w.early; delete w.researchLots;
   w.account = { wipes: 0 };

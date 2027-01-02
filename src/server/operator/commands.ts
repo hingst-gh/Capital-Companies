@@ -15,7 +15,6 @@ import { assertCapitalConserved } from '../../engine/capital.ts';
 import { assertSound } from '../../engine/guard.ts';
 import { cloneWorld, companiesOf, humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
-import { newWorld } from '../../engine/world.ts';
 import { RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { buildReport, reportJson, reportText } from '../../ops/report.ts';
@@ -27,6 +26,7 @@ import type { CopyInfo } from './copies.ts';
 import { restartEconomy } from './economy.ts';
 import { listedFinds, playersHold, removePlayers } from './players.ts';
 import { settingOf, tryOut } from './trial.ts';
+import { openingWorld } from '../starter.ts';
 
 /** The command was not carried out, and nothing has changed. The message is for the operator. */
 export class Refused extends Error {}
@@ -190,7 +190,7 @@ function resetWorld(worldId: number, seed = worldId): Change {
   if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) throw new Refused('--seed takes a whole number from 1 to 4294967295');
   return {
     plan: async (q, at) => {
-      const { state } = await readWorld(q, worldId), { playing, waiting } = await accountsIn(q, worldId), orders = await ordersWaiting(q, worldId), fresh = newWorld(seed);
+      const { state } = await readWorld(q, worldId), { playing, waiting } = await accountsIn(q, worldId), orders = await ordersWaiting(q, worldId), fresh = openingWorld(seed);
       return {
         lines: [
           `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings, seed ${seed}: ${worldLine(fresh)}.`,

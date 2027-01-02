@@ -113,7 +113,8 @@ start money, the welcome boost and new ids like anybody new, and no wipe is coun
 
 One empty company that nobody plays stays as the world's first, as in a new world: the first person's company is still the root of the state.
 Players do not see it: it is on no leaderboard, not in the list of companies and not in the number on the landing page (`src/server/views/played.ts`). The same goes for other companies
-with nobody behind them, as after `--detach-players`, except that one with listed shares or with bonds stays in the list of companies, as the boards name it.
+with nobody behind them, as after `--detach-players`, except that one with listed shares or with bonds stays in the list of companies, as the boards name it. Its stores are left out of a city's list of stores in the same way.
+It is called `Unplayed Starter Company No. 0` (`src/server/starter.ts`), so that players can have the name `My Company`. A world made before it got that name keeps `My Company` for it until `reset world` (or `reset players`).
 
 ### How much it shakes the economy
 

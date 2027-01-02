@@ -122,11 +122,11 @@ const districtsOf = (s: GameState, city: number) => DISTRICT_IDS.flatMap((id) =>
   const d = E.districtOf(s, city, id), price = d ? E.landPrice(s, city, id) : 0;
   return d ? [{ id, name: E.DISTRICT_NAMES[id], price: num(price), rentYear: num(Math.round(price * LAND.rentYield)), full: shown(LAND.cityUse + d.used / E.effectiveArea(s, city, id), 2), shoppers: num(LAND.districts[id].traffic) }] : [];
 });
-/** The stores of all companies in a city. Nothing but what a shopper sees: not what pulled a standard down, no weeks before, no setting and no number of buildings. */
-const storesIn = (w: World, city: number) => E.storeFronts(w, city).map((x) => ({
+/** The stores of all companies in a city. Nothing but what a shopper sees: not what pulled a standard down, no weeks before, no setting and no number of buildings. Those of a company that no account plays are left out as it is itself (`inList`). */
+const storesIn = (w: World, city: number, played?: Played) => E.storeFronts(w, city).filter((x) => inList(x.company, played)).map((x) => ({
   store: x.store, company: allowed('storeOwner', E.isPublic(x.company)) ? refTo(x.company) : null, standard: x.standard === null ? null : num(Math.round(x.standard)), prestige: num(Math.round(x.prestige)),
 }));
-export function citiesView(w: World) {
+export function citiesView(w: World, played?: Played) {
   const s = host(w);
   return (w.cities ?? []).map((c) => {
     const e = w.econ?.[c.id];
@@ -141,7 +141,7 @@ export function citiesView(w: World) {
       /** What the buildings of all companies here can make a week. Null where that would tell what one private company has: see `room.ts`. */
       capacity: capacityIn(w, c.id),
       districts: districtsOf(s, c.id),
-      stores: storesIn(w, c.id),
+      stores: storesIn(w, c.id, played),
       terminals: Object.fromEntries(TERMINAL_KINDS.map((kind) => [kind, terminalUse(s, kind, c.id)])),
     };
   });
@@ -200,5 +200,5 @@ export function publicView(world: World, played?: Played) {
 }
 function shownToAll(w: World, played?: Played) {
   const months = monthsOf(w);
-  return { market: marketView(w, months), cities: citiesView(w), companies: E.companiesOf(w).filter((c) => inList(c, played)).map((c) => companyView(c, months)), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
+  return { market: marketView(w, months), cities: citiesView(w, played), companies: E.companiesOf(w).filter((c) => inList(c, played)).map((c) => companyView(c, months)), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
 }

@@ -16,6 +16,7 @@ import { Fin, LinePanel, partsOf, periodOf } from '../src/live/screens/Fin.tsx';
 import type { Jump } from '../src/live/screens/Fin.tsx';
 import { INDUSTRIES } from '../src/live/screens/look.ts';
 import { Brief } from '../src/live/Brief.tsx';
+import { Facility } from '../src/live/screens/Facility.tsx';
 import { placeOf } from '../src/live/notice.ts';
 import type { Notice } from '../src/live/notice.ts';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
@@ -73,6 +74,13 @@ describe('the figure screens', () => {
     for (const week of [4, 60]) { E.advance(s, week - s.tick); const v = sent(playerView(s)); expect(v.me.facilities).toHaveLength(0); everything(v); }
   });
   it('draw a small world whose founder has everything: bonds, land, a port and a lane', () => { everything(sent(playerView(fresh({ args: () => [] })))); });
+  it('show our research on the page of a building only where it counts', () => {
+    const v = sent(at[60]), [a, b] = v.me.facilities, page = (f: typeof a): string => shown(createElement(Facility, { v, f, back: nothing }), f.recipe);
+    expect(page(a) + page(b)).not.toMatch(/research/i);
+    v.me.research = { [a.recipe]: { quality: 40, weight: 0.1 } };
+    expect(page(a)).toMatch(/Research\nour research on this product · 10% of its quality\n40\n/);
+    expect(page(b)).not.toMatch(/research/i);
+  });
   it('draw before the catalog has come', () => { const known = sent(catalogOf(E.worldOf(E.newGame(1)))); setCatalog(null); try { everything(at[60]); } finally { setCatalog(known); } });
   it('draw a view whose optional parts are null', () => {
     const v = sent(at[60]), m = v.me.money;

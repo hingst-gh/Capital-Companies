@@ -24,6 +24,7 @@ export * from './grants.ts';
 export * from './routes.ts';
 export * from './carriers.ts';
 export * from './physical.ts';
+export * from './research.ts';
 export * from './credit.ts';
 export * from './capital.ts';
 export * from './bonds.ts';

@@ -4,10 +4,11 @@ import { FEATURES, FEATURE_RULES, RESTAURANTS, costShareOf } from '../data/featu
 import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt } from '../data/constants.ts';
-import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
+import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf, researchWeightOf } from '../data/balance.ts';
 import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
-export { usesMachines, buildCostCents, qualityWeightsOf };
+export { usesMachines, buildCostCents, qualityWeightsOf, researchWeightOf };
+import { withResearch } from './research.ts';
 import { dateOf, valueOf } from './ledger.ts';
 import { keyOf } from './credit.ts';
 import { companiesOf, computersOf, runningOf, worldOf } from './realm.ts';
@@ -671,7 +672,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const t = tunedRecipes()[recipe];
   const w = qualityWeightsOf(recipe);
   // A player's workforce is as skilled as the founder's expertise in the industry makes it.
-  const quality = naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard);
+  const quality = withResearch(s, recipe, naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard));
   const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }, site.replaces) : complexity(s);
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));

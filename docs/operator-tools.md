@@ -299,7 +299,7 @@ Players never see any of it. `reset world` and `copy restore` start the records 
 
 ## What still forces a full reset
 
-These lists are a guide for planning a change, not something the program checks. Old saves upgrade themselves (`UPGRADES` in `src/engine/migrate.ts`; the save number, `SAVE_SCHEMA`, is now 16). That keeps a world loading. It does not make an old world look like a new one.
+These lists are a guide for planning a change, not something the program checks. Old saves upgrade themselves (`UPGRADES` in `src/engine/migrate.ts`; the save number is `SAVE_SCHEMA` in `src/engine/state.ts`). That keeps a world loading. It does not make an old world look like a new one.
 
 **A full reset, or a loss nobody would accept:**
 

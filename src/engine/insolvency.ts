@@ -14,6 +14,7 @@ import { ASSET_ACCOUNTS, LIABILITY_ACCOUNTS, newLedger, post } from './ledger.ts
 import { clearHeldBonds, dropOffers } from './offers.ts';
 import { callOwners } from './owners.ts';
 import { humansOf, nameOf, renewId, worldOf } from './realm.ts';
+import { releaseResearch } from './research.ts';
 import { endHoldings, listingOf, newListing, splitPayment } from './shares.ts';
 import type { GameState } from './state.ts';
 
@@ -54,6 +55,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   endHoldings(c, toFounders);
   for (const a of [...ASSET_ACCOUNTS, ...LIABILITY_ACCOUNTS]) if (l[a] !== 0) throw new Error(`${name} was wound up with ${l[a]} left in ${a}`);
 
+  releaseResearch(c);
   // The successor: funded by a capital call on the investors, it buys what the old company sold.
   renewId(s, c);
   c.name = successorName(name);

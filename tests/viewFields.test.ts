@@ -199,6 +199,14 @@ describe('the company page of a young company', () => {
 });
 
 describe('the page of a building', () => {
+  it('has our own research where research counts for what we make, and no line elsewhere', () => {
+    const c = small(), research = () => own(c).research;
+    expect(research()).toEqual({});
+    c.research = { M17: 1, F1: 1 }; E.resettleResearch(E.worldOf(c));
+    expect(research()).toEqual(Object.fromEntries((['F1', 'M17'] as ProductId[]).map((id) => [id, { quality: 100, weight: E.researchShare(c, id) }])));
+    E.settleResearch(E.worldOf(c), 'M17', new Map([[c.rivals![0], 3]])); // somebody else is far ahead: our own number is all that tells
+    expect(research().M17).toEqual({ quality: 33, weight: E.researchWeightOf('M17') });
+  });
   it.each(KINDS)('%s: hours, room, hint, software, climate and the next slot', (id) => {
     const f = at(s, id), v = site(s, id), auto = E.automationOf(f), staff = E.staffPctOf(f), pay = (p: number) => E.estimate(s, id, f.level, p, false, auto, f.city ?? 0).pretax;
     expect(v.hoursPerUnit.now.toFixed(1)).toBe((E.hoursPerUnit(id, auto) / (f.laborValue ?? 1)).toFixed(1));

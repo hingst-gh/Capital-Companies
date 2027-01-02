@@ -67,7 +67,7 @@ export const OTHER: HelpPage[] = [
       why: 'Minus and plus change them. This page has the same settings in their usual place too, so it does not matter where you change them.' },
     { id: 'figures', title: 'The state of it', at: ['.body > .kpis'],
       what: 'Util is how much of its capacity it used. Then come the quality of its machines or its soil, the quality of what it makes (Q out), and its people.',
-      why: 'There is nothing to tap. Better machines, better ground and better pay all lift the quality, and buyers pay more for it.' },
+      why: 'There is nothing to tap. Better machines, better ground and better pay all lift the quality, and buyers pay more for it. Once a company in the realm has researched a product, research counts toward its quality too.' },
     { id: 'results', title: 'Results', at: ['sec:Last month', 'sec:Results to date'],
       what: 'The value of what it made, what that cost, and what is left. Contrib is what it adds to the company before office costs, interest and tax.',
       why: 'There is nothing to tap. It shows whether this building earns its keep, apart from how the others do.' },

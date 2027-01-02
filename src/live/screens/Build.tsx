@@ -3,7 +3,7 @@ import { Fragment, useContext, useState } from 'react';
 import { buildingName, climateName, districtName, industryOf, isStore, optional, productName, productOf, rules, unitOf } from '../catalog.ts';
 import { area, count, money, pct, price, qty, usd } from '../format.ts';
 import { TypeRow, byType } from '../../switching/parts.tsx';
-import { ROUGH_MADE, buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
+import { ROUGH_EITHER, ROUGH_MADE, buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
 import { useTap } from '../desktop.ts';
@@ -46,7 +46,7 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
       <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · best return first</div>
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 4 }}><Chip on={where === null} tap={() => setWhere(null)}>BEST CITY</Chip>{v.cities.map((c) => <Chip key={c.id} on={where === c.id} tap={() => setWhere(c.id)}>{c.name.toUpperCase()}</Chip>)}</div>
       {list.error ? <p className="amber pad retry" role="alert">{list.error} <button className="btn" onClick={list.retry}>TRY AGAIN</button></p> : !ready && <p className="sub pad" role="status">Working out what each building would cost and return…</p>}
-      {ready && rows.some((r) => r.rough && !isStore(r.recipe)) && <p className="sub pad" style={{ margin: 0 }}>{ROUGH_MADE}</p>}
+      {ready && rows.some((r) => r.rough && !isStore(r.recipe)) && <p className="sub pad" style={{ margin: 0 }}>{ROUGH_EITHER}</p>}
       <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 43], ['Supply', 22], ['Capex', 18], ['Est ROI', 17]]}>
         {ready && byType(rows, (r) => r.recipe, tree.figures ?? []).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map((r) => {
           const text = (x: string) => (funds < (r.capex ?? 0) ? <span style={{ opacity: 0.5 }}>{x}</span> : x);

@@ -24,7 +24,7 @@ List prices in US dollars for Iowa, read on 2027-01-02. Other regions can cost m
 | Server, no instance kept warm | $0 within the free 180,000 CPU seconds, then $0.000024 a CPU second and $0.0000025 a GB second |
 | Weekly job, four times a day for ten minutes | $0 within the free 240,000 CPU seconds. It uses about 75,000 |
 | Images | $0 for the first 0.5 GB, then $0.10 a GB. See [Keeping old images from piling up](#keeping-old-images-from-piling-up) |
-| Five secrets, one schedule, one budget alert | $0 while the secrets have six versions or fewer together, then $0.06 a version |
+| Six secrets, one schedule, one budget alert | $0 while the secrets have six versions or fewer together, then $0.06 a version |
 | GitHub Actions on a public repository | $0 |
 
 The free amounts are for a whole billing account. Of what the bootstrap makes, only the image store can ever cost anything.
@@ -75,6 +75,19 @@ read -rs KEY && printf %s "$KEY" | gcloud secrets versions add email-api-key --p
 
 The secret of the Google sign-in goes into `google-client-secret` the same way, if you use it. A changed secret reaches the server with the next deployment.
 
+**The map of the world.** A new world's cities, and the dice behind what players find when they survey land, follow from one number, its seed. The code is public, so whoever knows the seed can work them out. Choose a whole number from 1 to 4,294,967,295,
+typed without commas and not an obvious one, and put it in **before the world is made**. What you type is not shown and does not get into the history of the shell:
+
+```
+read -rs SEED && printf %s "$SEED" | gcloud secrets versions add world-seed --project=<project id> --data-file=- && unset SEED
+```
+
+Until you do, the secret holds the word `unset`, and the world's number is taken, which everybody can read in the code. The number goes into no file, issue, GitHub variable or field of the workflow: those fields are public. Only the run that makes the
+world gets it. Its log says "made from the secret seed" or "made without WORLD_SEED", never the number. Afterwards a change does nothing, until the world is reset. If you made the pieces before there was a sixth secret, get the newest code
+(`git pull`) and run `bash scripts/cloud/create-test-stack.sh` again with the same values **before the next deployment that makes a world**, which needs the secret. A second version may cost $0.06 a month until you destroy the first.
+
+It does not keep the map secret for long once people play: they see the cities, and a program can try all seeds against those ([what that means](deploy.md#the-seed-of-the-map)).
+
 ## 4. GitHub: the values
 
 Settings > Environments > `production`:
@@ -93,7 +106,7 @@ It starts nothing by itself. Delete it to switch deployments off.
 
 ## 5. The first deployment
 
-1. Actions > "Deploy the server" > Run workflow, on the default branch, with the tick at **Make the world**.
+1. Put the seed of the map into `world-seed`, if you have not (section 3). Then Actions > "Deploy the server" > Run workflow, on the default branch, with the tick at **Make the world**.
    To open on a world in which the computer-run companies have already played for a while, also give a number of weeks (0 to 200, such as 60) in the field below it. Left at 0, the world is brand-new.
    This can only be chosen while there is no world: later the number is ignored ([what it does](deploy.md#the-tick-job)).
 2. Open the run, press "Review deployments" and approve. Look at what you approve: the commit is named there.

@@ -5,6 +5,7 @@
  *   npm run tick -- --watch 60      a week every 60 seconds until stopped
  * With `--new`, a database without a world is brought up to date and given one first. `--world <n>` picks another world than 1.
  * With `--new --grow <weeks>` the new world is first played that many weeks forward without players, 200 at most. A world that is there already is left alone.
+ * WORLD_SEED is the secret number a new world's map is made from. Without it that is the world's number, which anybody can read here. Nothing prints it, and it is not looked at when there is a world.
  * Exits with 0 when there is nothing left to do now: the week is published, is not due, or another run has done it. Exits with HELD_EXIT when the week
  * is held, by this run or from before, so that the host shows a failure and somebody is told; the line "is HELD" on stderr says which week. Trying
  * that again at once ends the same and does no harm. Anything else, such as a database that cannot be reached, exits with 1 and is worth trying
@@ -17,7 +18,7 @@ import { openDb } from '../../db/client.ts';
 import { migrate, migrationRefusal } from '../../db/migrate.ts';
 import { openFirstTick } from '../../db/ticks.ts';
 import { createWorld } from '../../db/worldRows.ts';
-import { grownWorld, growRefusal } from '../starter.ts';
+import { BAD_SEED, grownWorld, growRefusal, secretSeed } from '../starter.ts';
 import { MIN_LEAD_MS, nextTimes, runTick, WEEK_MS } from './run.ts';
 import type { TickOptions, TickRun } from './run.ts';
 
@@ -71,10 +72,14 @@ try {
     await migrate(db);
     const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
     if (!there) {
-      const from = performance.now(), world = grownWorld(worldId, grow), took = ((performance.now() - from) / 1000).toFixed(1);
+      const secret = secretSeed(process.env.WORLD_SEED);
+      if (Number.isNaN(secret)) { await db.close(); fail(BAD_SEED); }
+      const from = performance.now(), world = grownWorld(secret ?? worldId, grow), took = ((performance.now() - from) / 1000).toFixed(1);
       await createWorld(db, worldId, world);
       // The timetable runs from midnight UTC, so the weeks of the live game end at 0, 6, 12 and 18 o'clock.
       await openFirstTick(db, worldId, nextTimes(now(), new Date(0), weekMs, opts.minLeadMs!));
+      if (secret === null) console.error(`World ${worldId} was made without WORLD_SEED, so its map follows from its number and is public knowledge`);
+      else console.log(`World ${worldId} was made from the secret seed in WORLD_SEED`);
       if (grow > 0) console.log(`World ${worldId} was played ${grow} weeks forward in ${took} s. The first week for players is week ${world.tick + 1}`);
     } else if (grow > 0) console.log(`World ${worldId} is there already, so --grow ${grow} is ignored`);
   }

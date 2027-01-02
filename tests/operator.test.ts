@@ -370,7 +370,7 @@ describe('rebalance', () => {
     expect((await op({ do: 'rebalance' })).text).toContain('Nothing to do');
     const all = await everything();
     await expect(sure({ do: 'rebalance' })).rejects.toThrow(/nothing to rebalance/);
-    await expect(op({ do: 'rebalance', seed: seed! + 1 })).rejects.toThrow(/not made from seed/);
+    await expect(op({ do: 'rebalance', seed: seed! + 1 })).rejects.toThrow(/not made from the seed that was given/);
     await expect(op({ do: 'rebalance', over: 0 })).rejects.toThrow(/--over/);
     await expect(sure({ do: 'rebalance stop' })).rejects.toThrow(/No rebalance/);
     expect(await everything()).toEqual(all);
@@ -549,6 +549,7 @@ describe('reset world', () => {
   it('is a new world of its seed, keeps sign-ins and the timetable, and can be joined', async () => {
     const [ann] = await start(), version = async () => (await db.query<{ version: number }>('select version from game.worlds'))[0].version, was = await version();
     await sure({ do: 'reset world', seed: 9 });
+    expect((await op({ do: 'log' })).text).not.toMatch(/seed 9/);
     expect(await hash()).toBe(worldHash(openingWorld(9)));
     expect(await version()).toBeGreaterThan(was); // or a server would go on showing the old world
     expect(await db.query(`select number, status, resolves_at as at from game.ticks`)).toEqual([{ number: 1, status: 'open', at: OPEN.resolvesAt }]);
@@ -559,7 +560,7 @@ describe('reset world', () => {
   it('can be played forward before anybody joins', async () => {
     const [ann] = await start();
     await expect(sure({ do: 'reset world', grow: 201 })).rejects.toThrow('--grow takes a whole number of weeks from 0 to 200');
-    expect((await op({ do: 'reset world', seed: 9, grow: 5 })).text).toMatch(/seed 9, played 5 weeks forward without players: week 5, .*becomes week 6\./s);
+    expect((await op({ do: 'reset world', seed: 9, grow: 5 })).text).toMatch(/from today's settings and the seed that was given, played 5 weeks forward without players: week 5, .*becomes week 6\./s);
     await sure({ do: 'reset world', seed: 9, grow: 5 });
     expect(await hash()).toBe(worldHash(grownWorld(9, 5)));
     expect(await db.query(`select number, status, resolves_at as at from game.ticks`)).toEqual([{ number: 6, status: 'open', at: OPEN.resolvesAt }]);

@@ -31,7 +31,7 @@ afterAll(() => { rmSync(dir, { recursive: true }); });
 describe('a world that is played forward', () => {
   it('is what the tick job publishes in as many weeks without players, can be joined, and goes on', async () => {
     const url = `pglite:${join(dir, 'grown')}`, [exit, said] = await job(url, '--new', `--grow=${WEEKS}`);
-    expect([exit, said]).toEqual([0, expect.stringMatching(/^World 1 was played 60 weeks forward in \d+\.\d s\. The first week for players is week 61\nWeek 61: not due\n$/)]);
+    expect([exit, said]).toEqual([0, expect.stringMatching(/^World 1 was played 60 weeks forward in \d+\.\d s\. The first week for players is week 61\nWeek 61: not due\nWorld 1 was made without WORLD_SEED, so its map follows from its number and is public knowledge\n$/)]);
     const byJob = await using('pglite:', async (db) => {
       await migrate(db); await createWorld(db, 1, openingWorld(1));
       let clock = Date.parse('2030-01-01T00:00:00Z');
@@ -76,6 +76,7 @@ describe('a world that is played forward', () => {
   it('is a new one with 0 weeks, and the same each time', () => {
     expect(worldHash(grownWorld(5, 0))).toBe(worldHash(openingWorld(5)));
     expect(worldHash(grownWorld(5, 3))).toBe(worldHash(grownWorld(5, 3)));
+    expect(worldHash(grownWorld(5, 3))).not.toBe(worldHash(grownWorld(6, 3)));
   });
   it('takes 0 to 200 weeks, and only for a new world', async () => {
     expect([0, 1, 200].map(growRefusal)).toEqual([null, null, null]);

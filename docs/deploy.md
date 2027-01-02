@@ -72,6 +72,7 @@ Environment variables. `.env.example` explains those a person sets. The plan is 
 | `SERVE_GAME` | `1` only for a test: the server gives out the game's page at `/`, and `ALLOWED_ORIGIN` is its own address | | | |
 | `EMAIL_SIGN_IN` (`on`) | `off` for no sign-in by emailed code. Google sign-in is then needed, and `EMAIL_API_KEY` and `EMAIL_FROM` are not | | | |
 | `ALLOWED_EMAILS` | the only addresses that may sign in, with commas or line breaks between them. Empty: everybody may | | | **yes**, it holds people's addresses |
+| `WORLD_SEED` | the number a new world's map is made from, 1 to 4294967295. Only for the run that makes the world. Empty or `unset`: the world's number. See [The seed of the map](#the-seed-of-the-map) | | | **yes** |
 | `LIMIT_SIGN_IN` | `1`: the server does not start when `ALLOWED_EMAILS` is empty | | | |
 | `SNAPSHOT_DIR` (`snapshots`) | | `/tmp/snapshots` in the image | | |
 
@@ -204,6 +205,15 @@ week 61, with the usual times. There are no rows, copies or records of the weeks
 of year 2. The company that nobody plays does nothing in those weeks and keeps its money and its name.
 
 Two jobs at once are harmless: one resolves the week, the other waits for the world's lock and finds it done (`tests/tickjob.test.ts`).
+
+### The seed of the map
+
+`--new` makes the world from the number in `WORLD_SEED`. Without it the world's number is the seed, and the job warns that the map is then public knowledge. A value that is no seed is refused without being shown. When there is a world, nobody looks at it.
+The same seed and the same `--grow` give the same world. The deployment gives the secret `world-seed` to the job for the run that makes the world and takes it away afterwards. The server never gets it.
+
+- **Where it is kept:** the generator of the world's first company starts at the seed, so it is in the database, in the copies from before each week, and in saved copies. Treat those as secret. No player is sent it, and no log or operator's command prints it.
+- **What it does not protect from:** players see the names and places of the cities, which follow from the seed. With the public code, a program can try all seeds in an hour or two on one machine, or much faster if it is written for that. With the seed it can
+  work out what the surveys of a company will find, as their dice start from the seed and the company's id. So the secret keeps the map from being known before the world opens, and not for good.
 
 ## Operator's commands
 

@@ -210,8 +210,8 @@ export const K = {
   // --- quality ---------------------------------------------------------------
   marketQuality: 50,
   importQuality: 20,
-  qualityPremiumBase: 0.15,
-  qualityPremiumPrestige: 0.35,
+  /** How much more 50 points of quality above standard fetch, as a share of the price: for what households buy (and the stores they buy it in), and for what companies buy. */
+  qualitySlope: { households: 0.30, business: 0.21 },
   /**
    * The part of a product's quality that is research, once a company in the realm has researched it: from the simplest product to the most
    * complex. The other parts shrink in proportion. `least`: a level below this share of the bar counts as none.
@@ -468,8 +468,8 @@ export const K = {
   aiQualityGap: 5,
   /**
    * What trailing in quality costs a computer-run company, as yearly return on its buildings: the gap in quality points is
-   * sized per product so that its price premium times the product's turnover comes to this. A flat gap handed fast-turning,
-   * prestige-priced services three times the edge it gave slow raw goods.
+   * sized per product so that its price premium times the product's turnover comes to this. A flat gap handed fast-turning
+   * household services three times the edge it gave slow raw goods.
    */
   aiQualityEdge: 0.05,
   aiQualityGapRange: [1, 10] as [number, number],
@@ -479,7 +479,7 @@ export const K = {
   aiPlanUtilFloor: 0.6,
   aiStorePlanUtil: 0.9,
   /** A computer-run store pays at most this multiple of the market price for the quality. */
-  aiStoreBuyOver: 1.12,
+  aiStoreBuyOver: 1.16,
   /** They buy an input they also make from another computer-run company only when it is this much better value. */
   aiSwitchEdge: 0.02,
   /** A player's offer counts as equal value to a computer-run maker's own output when it is within this share of it. Two rivals' prices never
@@ -559,10 +559,9 @@ export const K = {
   /** A group can pay up to this multiple of the going shelf price: base plus a step per unit of wealth (income over survival cost). */
   affordBase: 1.0,
   affordPerWealth: 0.25,
-  /** How much a group cares about quality: the quality premium is raised to base + per x wealth (poor shop on price, rich on quality). */
-  wealthQualityBase: 0.4,
-  wealthQualityPer: 0.3,
-  wealthQualityMax: 2.2,
+  /** How much a household group cares about quality when it compares sellers: base + perWealth x wealth, up to max. It is the power the worth of quality is raised to,
+   *  so at 1 a dearer, better seller and a cheaper, poorer one with fair prices are equal; the poor stay under it, the rich go over it. */
+  qualityCare: { base: 0.4, perWealth: 0.18, max: 2.2 },
   /** Store staff soften a high price by this share of the markup (stand-in for skill until progression). */
   stancePriceRelief: { budget: 0, standard: 0.2, elite: 0.4 },
   /** Weeks of expected sales a store keeps of each good, and the share of its shelf a new line starts with. */

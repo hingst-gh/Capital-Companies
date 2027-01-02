@@ -8,10 +8,11 @@ import { createAuthEndpoint, isAPIError } from 'better-auth/api';
 import { bearer, emailOTP } from 'better-auth/plugins';
 import { createAccount } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
-import { countAttempt, sweepSignIn, uncountAttempt } from '../../db/signIn.ts';
+import { countAttempt, emailOf, sweepSignIn, uncountAttempt } from '../../db/signIn.ts';
 import type { SendEmail } from './email.ts';
 import { ApiError } from './errors.ts';
 import type { GoogleSignIn } from './google.ts';
+import { notInvited } from './invited.ts';
 import type { Passkeys } from './passkeys.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -37,13 +38,17 @@ export const SIGN_IN_LIMITS = {
 export type Method = 'email' | 'google' | 'passkey';
 export interface Session { /** For a program that keeps no cookies: sent as `Authorization: Bearer`. */ token: string; /** The `Set-Cookie` lines for a browser. */ cookies: string[] }
 export interface EmailSignIn {
+  /** Whether codes are sent at all. Without it the two functions below are never called. */
+  byEmail: boolean;
+  /** Throws when there is a list of who may sign in and this address is not on it. */
+  admit(email: string): void;
   /** Sends a code. What happens is the same whether or not the address has an account. An `ApiError` with the fault as its `cause` when the email could not be sent. */
   requestCode(email: string, address: string, now: Date): Promise<void>;
   /** Turns a code into a session. The first time, it makes the account too. */
   verify(email: string, code: string, remember: boolean, address: string, now: Date): Promise<Session>;
-  /** A session for somebody who has shown in another way who they are. */
+  /** A session for somebody who has shown in another way who they are. Throws as `admit` does when the address of the account is not on the list. */
   open(userId: string, remember: boolean): Promise<Session>;
-  /** Who a request is from, by its cookie or token, and the renewed cookie if it is time for one. `session` is the session's id. */
+  /** Who a request is from, by its cookie or token (nobody, once their address is taken off the list), and the renewed cookie if it is time for one. `session` is the session's id. */
   who(request: Request): Promise<{ accountId: string; session: string; cookies: string[] } | null>;
   /** Both end sessions and give the `Set-Cookie` lines that remove the cookie. */
   signOut(request: Request): Promise<string[]>;
@@ -124,9 +129,10 @@ export function betterAuthOptions(db: Db, secret: string, origin: string, cookie
   };
 }
 
-export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieDomain?: string; sendEmail: SendEmail }): EmailSignIn {
+export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieDomain?: string; sendEmail: SendEmail | null; /** The addresses that may sign in, or null for all. */ invited?: ReadonlySet<string> | null }): EmailSignIn {
   const auth = betterAuth(betterAuthOptions(db, o.secret, o.origin, o.cookieDomain));
-  const limit = limiter(db, o.secret);
+  const limit = limiter(db, o.secret), { invited = null, sendEmail } = o, may = (email: string): boolean => !invited || invited.has(email.toLowerCase());
+  const admit = (email: string): void => { if (!may(email)) throw notInvited(); };
   const keep = async (body: { remember: boolean; userId?: string; token?: string }): Promise<Session | null> => {
     const { response, headers } = await auth.api.keepSession({ body, returnHeaders: true }), token = headers.get('set-auth-token');
     return response.kept && token ? { token: decodeURIComponent(token), cookies: headers.getSetCookie() } : null;
@@ -150,9 +156,12 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
   const usedUp = (): ApiError => new ApiError('code_used_up', 'This code has been tried too often. Ask for a new one');
 
   return {
+    byEmail: sendEmail !== null, admit,
     requestCode: (email, address, now) => discreet(async () => {
       // The network address goes first, so that one caller cannot use up what many people may ask for.
       await limit('addressCodes', address, now);
+      admit(email); // counted first, so that the list cannot be found out by asking for one address after the other
+      if (!sendEmail) throw new Error('No codes are sent here');
       await limit('emailHour', email, now);
       await limit('emailDay', email, now);
       await sweepSignIn(db, now);
@@ -161,7 +170,7 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
         to: email, subject: 'Your Operating Capital sign-in code',
         text: `Your code is ${code}\n\nIt works once, for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this email. Never give the code to anyone.`,
       };
-      try { await discreet(() => o.sendEmail(message)); } catch (fault) {
+      try { await discreet(() => sendEmail(message)); } catch (fault) {
         await takeBack(email, code, now);
         const e = new ApiError('internal', 'The email could not be sent. Try again in a moment');
         e.cause = fault;
@@ -170,6 +179,7 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
     }),
     verify: (email, code, remember, address, now) => discreet(async () => {
       await limit('addressTries', address, now);
+      admit(email);
       if (await spent(email, now)) throw usedUp();
       try {
         const { response, headers } = await auth.api.signInEmailOTP({ body: { email, otp: code }, returnHeaders: true }), token = headers.get('set-auth-token');
@@ -189,6 +199,7 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
       }
     }),
     open: (userId, remember) => discreet(async () => {
+      if (invited) admit(await emailOf(db, userId) ?? '');
       const session = await keep({ userId, remember });
       if (!session) throw new Error('no session');
       return session;
@@ -198,7 +209,7 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
       if (![...headers.keys()].length) return null;
       // The library would prolong every session to 30 days, so that is done here.
       const found = await auth.api.getSession({ headers, query: { disableRefresh: true } });
-      if (!found) return null;
+      if (!found || !may(found.user.email)) return null;
       const { session, user } = found, { ms, renewMs } = lasts(session.remember), due = +session.expiresAt - ms + renewMs <= Date.now();
       const renewed = due ? await keep({ token: session.token, remember: session.remember }) : undefined;
       return renewed === null ? null : { accountId: user.id, session: session.id, cookies: !renewed || headers.has('authorization') ? [] : renewed.cookies };

@@ -46,7 +46,7 @@ Both have the same five main tabs:
 | :--- | :--- |
 | **BRIEF** | The home screen: what needs attention, most serious first, and the company's key figures. |
 | **OPS** | SITES, COMPARE, BUILD, LAND, PRICES, STOCK and TEAM (the executives). Each building has a page of its own. |
-| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS and FREIGHT. |
+| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS, FREIGHT and RANKS. |
 | **FIN** | IS (income statement), BS (balance sheet), CF (cash flow), FUNDING and TAX. |
 | **ME** | The founder's own side: WEALTH, INVEST, SKILLS and RESET. |
 
@@ -249,6 +249,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 **Prices**
 
+- Better quality is worth a higher price. How much higher depends on who buys the product, households or companies, and not on the product itself.
 - Market prices follow what goods really sold for, adjusted to a standard quality. Goods have one market price across the world. Services are priced city by city.
 - Goods that no computer-run company makes are priced against imports.
 - The **outside book** is a buyer from outside the world. It takes only business goods, never household goods, and only those that no computer-run company makes or that no company in the world uses.
@@ -268,7 +269,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 8. **Buying and production.** Each company in turn runs its buildings, those earliest in the supply chain first. A building buys inputs and machines, makes its product, wears its machines, and carries out upkeep and soil care.
 9. **Shelves and advertising.** Stores restock. Goods that are short are shared among them. Ad campaigns are bought.
 10. **The ground.** The odds of finding minerals move with how much has been dug and searched for.
-11. **Households shop**, for goods and then for services.
+11. **Households shop**, for goods and then for services. In each city the best-off group shops first.
 12. **The government buys** from what companies still have to sell.
 13. **Services between companies** are matched, and the outside book takes what it may.
 14. **Freight money** reaches the carriers.
@@ -283,7 +284,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ### Buildings
 
 - A company can build any type of building in any city and in any of its districts. The price covers the shell, and the land if it is bought. Machines are bought separately once the building stands, and the build screen orders a normal set unless the player says otherwise.
-- Before building, a preview estimates what the new site would earn a week once it is full. Companies share their orders for a service among all makers at the going price, so while a site of ours that sells such a service is being built or still filling up, one more is credited only with the customers it would add.
+- Before building, a preview estimates what the new site would earn a week once it is full. Companies share their orders for a service among all makers at the going price, so while a site of ours that sells such a service is being built or still filling up, one more is credited only with the customers it would add. A service sold to households is credited with no more than the share of a city's spending on it that one company may take. A store's preview counts on the other stores in the city having their usual goods, also in a week when the makers have sold out.
 - Buildings can be enlarged level by level, with no highest level. Output grows in step with the level and the cost grows faster. Each further building the company owns costs more to put up.
 - Building, enlarging and automating all take weeks.
 - **Changed:** there are no shifts. The player sets the crew as a share of the normal crew. Too few or too many both work less well for each Employee.
@@ -381,7 +382,9 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 - There are five classes: General workers, Skilled workers, Degreed workers, Jobless, and Company owners. Workers live on wages, the jobless on a benefit, and owners on what the investor pool pays out.
 - Spending goes to needs first, then comfort, then extras. Richer households save more. Part of that saving becomes the money of the investor pool ([section 14](#14-credit-bonds-shares-takeovers-and-bankruptcy)).
-- Shoppers weigh price against quality according to what they can afford, and above a certain price they do not buy. Location, staff skill and advertising also count.
+- Every household splits a need over its products in the same shares, whatever its income. Advertising can shift those shares.
+- **Changed:** richer households prefer higher quality inside every product and service. Shoppers weigh price against quality, and how much quality counts grows with a household's income over the local cost of survival: the jobless look at the price first, general workers weigh the two about evenly, and skilled workers, degreed workers and owners look for quality. No product has a prestige number of its own.
+- Above a certain price shoppers do not buy. How far a price may go over the going one still differs by product. Location, staff skill and advertising also count.
 
 **Government buying** (**Changed**, [src/data/government.ts](../src/data/government.ts))
 
@@ -487,13 +490,14 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Most changes to a company wait as orders for the next tick. At the announced cutoff the tick job closes the week, carries out the orders, resolves the tick and publishes the result in one database transaction. Players see either the whole old week or the whole new one.
 - If a week cannot be resolved or fails a check, it is held. Last week's world stays in place until the next try.
 - The few actions that happen at once ([section 3](#3-clock-and-cadence)) are applied between ticks.
-- **Who sees what.** Every company's name, products, cities and rating are public, and so are its shares of product markets once a month has closed. Full statements can be seen only for companies whose shares are public, up to the last closed month. Everything else about another player's company stays hidden.
+- **Who sees what.** Every company's name and industry are public. Its products, cities, rating and shares of product markets, and its full statements up to the last closed month, can be seen only when its shares are public. A private company shows its rating only while it has bonds on offer or outstanding. Everything else about another player's company stays hidden.
+- **Leaderboards** (MKTS, RANKS in the live app). Five boards compare the players' companies: the founder's personal wealth without the stake in their own company, sales over the last closed year, return on equity over the same months, growth of sales from one closed quarter to the next, and the number of products a company leads in research. Companies run by the computer and frozen companies are on none of them. Wealth and research are as of the last finished week, the other three as of the last closed month. Players see their own row exactly, and the figures of listed companies. Private companies of other players are not ranked on the four boards of companies, and nothing tells that one was left out; the owner of a private company sees where it would stand among the listed ones. The wealth board has everybody, with the wealth of others rounded. There are no rewards for a place, and nothing is forecast.
 - Players sign in with a code sent by email, with Google, or with a passkey.
 - The live app works on phones and has a wider layout for desktop screens.
 - An operator has command line tools for saved copies, resets and rebalancing.
 - The sandbox and the server use the same engine, so the same rules apply in both, apart from the freeze.
 
-**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards, payments and native phone apps are not built.
+**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards are built in the live app; the sandbox has none. Payments and native phone apps are not built.
 
 More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools.md](operator-tools.md).
 
@@ -573,7 +577,7 @@ No code carries out the items below. Where something else does part of the job, 
 | Executive salary | The founder drawing a salary from the company | Dividends, share sales and the reset settlement |
 | Shareholder votes and proxies | Votes attached to shares, with automatic voting for absent holders | No votes; holding more than half of a company forces a takeover |
 | Seasonal shopping | Household demand for goods rising and falling with the season | Seasons move power demand and crops only |
-| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households lean toward prestige products |
+| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households look for quality in every product |
 | Cost of capital and property cash flow figures | WACC and FFO among the diagnostics | Return on capital, margins and debt cover |
 | Ownership register search | Searching who owns how much of every listed company | Each listed company's page, with its founder's stake |
 | Automatic play in the sandbox | A clock that runs by itself at a chosen speed | Buttons that advance 1, 4, 12 or 48 weeks |

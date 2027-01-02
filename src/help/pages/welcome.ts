@@ -78,7 +78,7 @@ const STEPS: TourStep[] = [
 
   // --- MKTS
   { chapter: 'MKTS', id: 'mkts', title: 'MKTS: the world outside', go: 'mkts', at: ['.nav button:nth-of-type(3)'], show: ['.subnav', '[data-help-nav]'],
-    what: 'Markets has four parts: prices, cities, other companies, and freight.',
+    what: 'Markets has the prices, the cities, the other companies, and the freight.',
     why: 'After your own buildings, this is where a visit turns to what the others did.' },
   { chapter: 'MKTS', id: 'mkts-prices', title: 'PRICES: what goods cost', when: 'visit', go: 'mkts/PRICES', at: ['tab:PRICES'], show: ['.body > .tw'],
     what: 'The going price of every product on The OpsX, the market where companies trade, and where it has been heading.',
@@ -92,6 +92,9 @@ const STEPS: TourStep[] = [
   { chapter: 'MKTS', id: 'freight', title: 'FREIGHT: goods on the road', when: 'sometimes', go: 'mkts/FREIGHT', at: ['tab:FREIGHT'], show: ['sec:Routes between cities'],
     what: 'What it costs to send goods between cities, and who carries them.',
     why: 'Your own goods travel without any help from you. You come here when freight costs start to matter, or to earn from carrying goods for others.' },
+  { chapter: 'MKTS', id: 'ranks', title: 'RANKS: where you stand', when: 'sometimes', go: 'mkts/RANKS', at: ['tab:RANKS'], show: ['.body > .tw'], only: 'live',
+    what: 'The companies of all players in order, by wealth, size, return on the money in them, and growth, with your own place on each list.',
+    why: 'There are no rewards for a place. You come here when you are curious how you compare with the others.' },
 
   // --- FIN
   { chapter: 'FIN', id: 'fin', title: 'FIN: the money of the company', go: 'fin', at: ['.nav button:nth-of-type(4)'], show: ['.subnav', '[data-help-nav]'],

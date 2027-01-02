@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createClient, LiveError } from '../src/live/client.ts';
 import { createAuth, fromBase64url, toBase64url, toCreateOptions, toGetOptions } from '../src/live/door/auth.ts';
-import { codeLeft, dayText, googleReturn, googleRow, keyNote, newCodeWait, readInfo, sayAdd, sayDoor, stayNote, waysIn, weekGone, worldCells, wrongCode } from '../src/live/door/rules.ts';
+import { codeLeft, dayText, GOOGLE_FAILED, googleReturn, googleRow, keyNote, newCodeWait, readInfo, sayAdd, sayDoor, sayWhy, stayNote, waysIn, weekGone, worldCells, wrongCode } from '../src/live/door/rules.ts';
 import type { Clock } from '../src/live/types.ts';
 
 const T = Date.parse('2030-01-01T06:00:00Z'), at = (ms: number): string => new Date(T + ms).toISOString(), M = 60_000, H = 60 * M;
@@ -88,6 +88,8 @@ describe('what the pages say', () => {
     expect(dom('InvalidStateError')).toMatch(/already/);
     expect(dom('SecurityError')).toBe('This device could not do that. Use your email address.');
     expect(sayDoor(new Error('x is undefined'))).toBe('Something went wrong in the app. Try again.');
+    // Where an emailed code is not a way in, the advice to use one is left out.
+    for (const e of [new LiveError('passkey_refused' as never, 'x'), new DOMException('x', 'NotAllowedError'), new DOMException('x', 'OperationError')]) expect(sayDoor(e, false)).not.toMatch(/email/i);
   });
   it('does not send somebody who is signed in to their email when adding a fingerprint fails', () => {
     const add = (code: string) => sayAdd(new LiveError(code as never, 'From the server.'));
@@ -132,7 +134,14 @@ describe('coming back from Google', () => {
     expect(googleReturn('http://localhost:5173/?signin=ok')).toEqual({ came: 'ok', address: '/' });
     expect(googleReturn('https://play.example.com/?signin=failed')).toEqual({ came: 'failed', address: '/' });
     expect(googleReturn('https://play.example.com/?signin=mismatch')).toEqual({ came: 'mismatch', address: '/' });
+    expect(googleReturn('https://play.example.com/?signin=uninvited')).toEqual({ came: 'uninvited', address: '/' });
     expect(googleReturn('https://play.example.com/live.html?a=1&signin=ok&b=2#x')).toEqual({ came: 'ok', address: '/live.html?a=1&b=2#x' });
+  });
+  it('names email as another way only where there is one', () => {
+    const ways = { passkey: false, google: true, email: true, dev: false };
+    expect(sayWhy(GOOGLE_FAILED, ways)).toBe('Google sign-in did not finish. Try again, or use your email.');
+    for (const w of [{ ...ways, email: false }, null]) expect(sayWhy(GOOGLE_FAILED, w)).toBe('Google sign-in did not finish. Try again.');
+    expect(sayWhy('Something else.', ways)).toBe('Something else.');
   });
   it('leaves every other address alone', () => {
     for (const href of ['http://localhost:5173/', 'http://localhost:5173/?signin=', 'http://localhost:5173/?signin=maybe', 'http://localhost:5173/?signing=ok', 'http://localhost:5173/#signin=ok']) expect(googleReturn(href), href).toBeNull();

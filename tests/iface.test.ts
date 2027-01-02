@@ -137,7 +137,7 @@ describe('the catalog', () => {
     walk(c);
     const secret = /scale|roic|targetReturn|elastic|calib|tuned|turnover|cyclic|depth|curve|exponent|beta|gamma|sigma|learn|skill|fatigue|strain|expertise|wear|accel|aiTarget|playerTarget|catalogShare|qualityWeight|returnAdj|pressure|popPer|poolSavings|refPrice|basePrice|sizeHours|capacityMilli|wageTier/i;
     expect([...names].filter((n) => secret.test(n))).toEqual([]);
-    for (const word of ['inputScale', 'targetRoic', 'askElasticity', 'RIVAL_RETURN_ADJ', 'PRICE_CURVES', 'wearAccel', 'capexBeta', 'capexGamma', 'staffCurveWidth']) expect(json).not.toContain(word);
+    for (const word of ['inputScale', 'targetRoic', 'askElasticity', 'RIVAL_RETURN_ADJ', 'PRICE_CURVES', 'qualitySlope', 'qualityCare', 'wearAccel', 'capexBeta', 'capexGamma', 'staffCurveWidth']) expect(json).not.toContain(word);
     // A quantity as it is really used would give the scale away: none that two decimals do not hold is there.
     const exact = Object.values(tunedRecipes()).flatMap((t) => t.inputs.map((i) => i.qty)).filter((q) => String(q).length > 8);
     expect(exact.length).toBeGreaterThan(20);

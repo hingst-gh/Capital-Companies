@@ -2,7 +2,7 @@
 import { timeText } from './clock.ts';
 import { timeOfDay } from './format.ts';
 import { FROZEN } from './frozen.ts';
-import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, PastStatements, Sent } from './types.ts';
+import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, PastStatements, Ranks, Sent } from './types.ts';
 
 export class LiveError extends Error {
   readonly code: ErrorCode;
@@ -40,6 +40,8 @@ export interface Client {
   statements(companyId: string): Promise<CompanyStatements>;
   /** Our own closed periods before the current one, newest first, as many as the server keeps of them. */
   pastStatements(report: PastStatements['report']): Promise<PastStatements>;
+  /** The leaderboards. The last answer is given again while the server says that it still holds. */
+  ranks(): Promise<Ranks>;
   /** Whether the server signs people in by email. A development server does not. Sends nothing to anybody. */
   signsInByEmail(): Promise<boolean>;
   signInCode(email: string): Promise<void>;
@@ -66,7 +68,9 @@ export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : 
 
 export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId = () => crypto.randomUUID() }: { base: string; fetch?: typeof fetch; newId?: () => string }): Client {
   const root = base.replace(/\/+$/, '');
-  let account: string | null = null, etag: string | null = null;
+  let account: string | null = null, etag: string | null = null, ranked: { etag: string; ranks: Ranks } | null = null;
+  /** Somebody else may ask from now on. */
+  const forget = (): void => { etag = null; ranked = null; };
 
   async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     let r: Response;
@@ -109,6 +113,13 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     catalog: () => get('/catalog'),
     statements: (companyId) => get(`/companies/${encodeURIComponent(companyId)}/statements`),
     pastStatements: (report) => get(`/me/statements?report=${report}`),
+    async ranks() {
+      const as = account, had = ranked, r = await call('GET', '/ranks', undefined, had ? { 'if-none-match': had.etag } : {});
+      if (r.status === 304 && had) return had.ranks;
+      const ranks = await read<Ranks>(r), tag = r.headers.get('etag');
+      if (as === account && had === ranked) ranked = tag ? { etag: tag, ranks } : null;
+      return ranks;
+    },
     async signsInByEmail() {
       // No route tells. Without an address the sign-in route refuses, and a server that has no such route says that instead.
       try { await post('/sign-in/code', {}); } catch (e) {
@@ -129,12 +140,12 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     },
     startTestCompany: async (had = '') => read(await call('POST', '/dev/claim', undefined, { 'x-dev-account': UUID.test(had) ? had : newId() })),
     signInCode: async (email) => { await post('/sign-in/code', { email }); },
-    signIn: async (email, code, remember = false) => { await post('/sign-in', { email, code, remember }); etag = null; },
+    signIn: async (email, code, remember = false) => { await post('/sign-in', { email, code, remember }); forget(); },
     async signOut(everywhere = false) {
       if (!account) await call('POST', everywhere ? '/sign-out/everywhere' : '/sign-out');
-      account = null; etag = null;
+      account = null; forget();
     },
-    actAs(id) { account = id; etag = null; },
+    actAs(id) { account = id; forget(); },
     request: async (method, path, body) => read(await call(method, path, body)),
     address: (path) => root + path,
   };

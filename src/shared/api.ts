@@ -21,6 +21,21 @@ export type CompanySummary = PlayerView['companies'][number];
 export type CompanyStatements = Extract<ReturnType<typeof companyStatements>, { code?: undefined }>;
 /** The answer of `GET /me/statements?report=month|quarter|year&back=n`: the asker's own closed periods before `current`, newest first. */
 export type PastStatements = ReturnType<typeof pastStatements>;
+/** The leaderboards, as `GET /ranks` answers. Only players' companies are on them. */
+export type RankBoardId = 'wealth' | 'largest' | 'profit' | 'growth' | 'research';
+/**
+ * `value`: cents, a fraction or a count, by the board's unit; null where others may not know it. `rough`: it is rounded. Equal figures share a rank, and the next one
+ * skips as many. `weeks`: the company's age. `monthsCovered`: over how many closed months `largest` and `profit` go, null when it is the full twelve, and where `value` is null.
+ */
+export interface RankRow { rank: number; companyId: string; name: string; listed: boolean; value: number | null; rough: boolean; weeks: number; monthsCovered: number | null; me: boolean }
+/** `total`, and every rank, count only the companies the asker may see on this board. `around`: the two rows before the asker's, their own and the two after, when they are not in `top`; empty otherwise. */
+export interface RankBoard { id: RankBoardId; unit: 'money' | 'percent' | 'count'; total: number; top: RankRow[]; mine: RankRow | null; around: RankRow[] }
+/**
+ * `asOf`: the calendar date of the last finished week, `week` being 1 to 4 in its month. `wealth` and `research` are of then. `closed`: the last closed month, which
+ * `largest`, `profit` and `growth` go up to; null before the first has closed. `boards` come in the order of `RankBoardId`. Before the first week has finished there are none.
+ */
+export interface Ranks { asOf: { week: number; month: number; year: number }; closed: { month: number; year: number } | null; boards: RankBoard[] }
+
 /** The asker's own part of the view. */
 export type OwnView = PlayerView['me'];
 /** What happened to the asker's company while they were away. These fields of `company` are there only in that time and in the first week back. */

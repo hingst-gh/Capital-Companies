@@ -11,7 +11,7 @@ import { CodePage } from './door/CodePage.tsx';
 import { loadDevice } from './door/device.ts';
 import { Landing } from './door/Landing.tsx';
 import { DoorPage, Finger, GoogleMark, Tick, Title, useInfo, useNow, Wide } from './door/parts.tsx';
-import { codeLeft, NEXT_CODE, readInfo, sayDoor, stayNote, TRIES, waysIn, wrongCode } from './door/rules.ts';
+import { codeLeft, NEXT_CODE, readInfo, sayDoor, sayWhy, stayNote, TRIES, waysIn, wrongCode } from './door/rules.ts';
 
 const NOTHING = readInfo(null);
 
@@ -41,7 +41,7 @@ export function SignIn({ client, said, devAlways, devAccount, remember, setRemem
       const used = e instanceof LiveError && e.code === 'code_used_up', bad = used || (e instanceof LiveError && e.code === 'wrong_code'), tries = used ? TRIES : wrong + 1;
       if (e instanceof LiveError && e.retryAfter) hold(Date.now() + e.retryAfter * 1000);
       if (bad) { setWrong(tries); setMarked(true); setCode(''); }
-      setRefusal(bad ? wrongCode(tries, !codeLeft(sent.at, Date.now())) : sayDoor(e));
+      setRefusal(bad ? wrongCode(tries, !codeLeft(sent.at, Date.now())) : sayDoor(e, ways?.email ?? true));
     }
     setBusy(false);
   };
@@ -58,7 +58,7 @@ export function SignIn({ client, said, devAlways, devAccount, remember, setRemem
   return (
     <DoorPage back={() => go('landing')}>
       <Title under={ways && !real ? 'This is a development server. It lets you in as a test account.' : device.known ? 'Welcome back.' : 'New here? Your first sign-in makes your account.'}>Sign in</Title>
-      {said && !refusal && <p className="amber" role="alert">{said}</p>}
+      {said && !refusal && <p className="amber" role="alert">{sayWhy(said, ways)}</p>}
       {!ways && (refusal ? <><p className="wrong" role="alert">{refusal}</p><Wide onClick={() => setAsked(asked + 1)}>TRY AGAIN</Wide></> : <p role="status">Connecting…</p>)}
       {real && <button className="stay" role="checkbox" aria-checked={remember} onClick={() => setRemember(!remember)}><i>{remember && <Tick />}</i><span><b>Stay signed in on this device</b><small>{stayNote(remember, info?.remember ?? false)}</small></span></button>}
       {ways?.passkey && <Wide pri words disabled={busy} onClick={() => void attempt(async () => { await auth.passkeySignIn(remember); onEmail(); })}><Finger size={22} thick={1.7} />Sign in with fingerprint or face</Wide>}

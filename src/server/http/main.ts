@@ -15,11 +15,12 @@ import { clientAddress } from './address.ts';
 import { createApp } from './app.ts';
 import { DEV_HEADER, signInFrom } from './auth.ts';
 import { readConfig } from './config.ts';
+import { readGamePage } from './gamePage.ts';
 import { stopServer } from './stop.ts';
 
 const fail = (why: string): never => { console.error(why); process.exit(1); };
-const settings = (() => { try { return { config: readConfig(process.env), signIn: signInFrom(process.env) }; } catch (e) { return fail((e as Error).message); } })();
-const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigin, connections }, signIn } = settings;
+const settings = (() => { try { const config = readConfig(process.env); return { config, signIn: signInFrom(process.env), gamePage: config.serveGame ? readGamePage() : null }; } catch (e) { return fail((e as Error).message); } })();
+const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigin, connections }, signIn, gamePage } = settings;
 
 const db = await openDb(databaseUrl, { max: connections });
 try {
@@ -34,7 +35,7 @@ try {
   }
 } catch (e) { await db.close(); fail((e as Error).message); }
 
-const app = createApp({ db, worldId, allowedOrigin, ...signIn.connect(db, worldId), addressOf: (c) => clientAddress(getConnInfo(c).remote.address, c.req.header('x-forwarded-for'), trustedProxies) });
+const app = createApp({ db, worldId, allowedOrigin, gamePage, ...signIn.connect(db, worldId), addressOf: (c) => clientAddress(getConnInfo(c).remote.address, c.req.header('x-forwarded-for'), trustedProxies) });
 const server = serve({ fetch: app.fetch, hostname: host, port }, () => console.log(`Listening on http://${host}:${port}`));
 server.on('error', (e: Error) => { void db.close().finally(() => fail(e.message)); });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => {

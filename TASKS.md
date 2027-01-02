@@ -39,7 +39,7 @@ Finance
 Live game
 - Cloud hosting. The image and the instructions exist (`docs/deploy.md`), but this repository records no live deployment.
 - Google's own mark on the sign-in button.
-- Android and iOS apps, leaderboards and payments.
+- Android and iOS apps and payments.
 
 The smaller open points are the unchecked boxes in the sections below.
 
@@ -718,6 +718,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
   - Later: done: last line of "Live operations".
 
+## Luxury as quality (`careOf` and `qualitySlopeOf` in `src/data/retail.ts`, `tests/households.test.ts`)
+- [x] Demand by wealth and quality: the prestige number of each product is gone. Each need is split in the basket's own shares, the worth of quality depends only on who buys (`K.qualitySlope`), and how much it counts grows with a household's wealth (`K.qualityCare`), for goods (`shopAround`) and now for services too, by income group (`shopForService`)
+- [ ] Recalibrate `src/data/rivalReturns.ts` after it (`npm run gen:returns`): services sold to households are the furthest off
+- [ ] Optional inputs that raise quality (piece 5b)
+- [ ] One apparel product in place of two (piece 5c)
+
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise
 - [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders
@@ -770,6 +776,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] MKTS, PRICES: the column "We bought" from 1440 px, and a line with the change in the product's panel (`me.products[].boughtShare`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
 - [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
+- [x] MKTS, RANKS: leaderboards by wealth, sales, return, growth and research, with a company's places next to ours (`src/live/screens/Ranks.tsx`, `src/live/ranks.ts`, `tests/liveRanks.test.ts`)
+- [x] `GET /ranks` on the server, with its types in `src/shared/api.ts` (`src/server/views/ranks.ts`, `RANKS` in `rules.ts`, `tests/ranks.test.ts`, `tests/privacy.test.ts`)
+- [ ] Leaderboards: whether private companies of other players stay off the boards of companies, or show their place without the figure (`RANKS` in `src/server/views/rules.ts`; they stay off for now)
 - [x] What needs the player leads to its place from the desk, as from the Brief (`src/live/notice.ts`)
 
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
@@ -792,6 +801,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The server and the operator's commands start only on a database that has had exactly the migrations they come with, and `GET /ready` says so too; the tick job refuses one that is behind (`migrationRefusal` in `src/db/migrate.ts`)
 - [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
+- [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
 - [ ] The owner runs the scripts and approves the first deployment
 - [ ] Put it in the cloud
 

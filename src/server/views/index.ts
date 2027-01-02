@@ -10,6 +10,7 @@ import { publicView } from './public.ts';
 
 export { meView, publicView };
 export { companyStatements, companyView } from './public.ts';
+export { fullRanks, ranksFor } from './ranks.ts';
 export { PAST, pastStatements } from './statements.ts';
 
 /**

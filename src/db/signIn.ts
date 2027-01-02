@@ -57,6 +57,10 @@ export function accountForGoogle(db: Db, sub: string, email: string, only: strin
     return id;
   });
 }
+/** The address somebody signs in by. */
+export async function emailOf(q: Queryable, userId: string): Promise<string | undefined> {
+  return (await q.query<{ email: string }>('select "email" from auth."user" where "id" = $1', [userId]))[0]?.email;
+}
 export async function unlinkGoogle(q: Queryable, userId: string): Promise<void> {
   await q.query(`delete from auth."account" where "providerId" = 'google' and "userId" = $1`, [userId]);
 }

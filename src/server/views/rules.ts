@@ -64,6 +64,24 @@ export const OTHER_BOOKS: BookRules = {
   /** How many single months the summary lists. A computer-run company keeps 14. */
   summaryMonths: 12,
 };
+/** A private company on the boards of other players. `placeOnly`: its name and place, without the figure. `hidden`: it is not there, and nothing tells that it is missing. */
+export type PrivateRank = 'placeOnly' | 'hidden';
+/**
+ * The leaderboards (`ranks.ts`). A player always sees their own figures exactly, and those of listed companies. Each switch says what they see of the others.
+ * On the four boards of companies it is about private ones. `placeOnly` still tells something of their books: the figure lies between those of the
+ * listed companies before and after. `hidden` tells nothing. The owner has not chosen between the two yet, so the closer one holds.
+ * `wealth` is the founders' own money outside their own company, so it is no part of any company's books and everybody is on it: `rounded` gives two
+ * digits that count, `hidden` the place only. The order goes by the exact figures either way, so of two that look alike the first has more.
+ */
+export const RANKS: { wealth: 'rounded' | 'hidden'; largest: PrivateRank; profit: PrivateRank; growth: PrivateRank; research: PrivateRank } = {
+  wealth: 'rounded',
+  largest: 'hidden',
+  profit: 'hidden',
+  growth: 'hidden',
+  /** Only how many products a company leads in, never which. For a listed company this is told although it is on no statement. */
+  research: 'hidden',
+};
+
 export const statementsShown = (listed: boolean): boolean => (listed ? OTHER_BOOKS.listedStatements : OTHER_BOOKS.privateStatements);
 export const summaryShown = (listed: boolean): boolean => (listed ? OTHER_BOOKS.listedSummary : OTHER_BOOKS.privateSummary);
 

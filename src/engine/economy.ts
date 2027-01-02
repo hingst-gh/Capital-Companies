@@ -160,8 +160,8 @@ function addSpending(total: Spending, one: Spending, people: number): void {
   for (const k of Object.keys(total) as (keyof Spending)[]) total[k] += one[k] * people;
 }
 
-/** Adds one income group's product demand, in dollars, tilting toward prestige products as wealth rises. */
-function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, people: number, wealth: number, lift?: Partial<Record<ProductId, number>>): void {
+/** Adds one income group's product demand, in dollars: each need is split over its products in the shares of the basket. */
+function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, people: number, lift?: Partial<Record<ProductId, number>>): void {
   for (const cat of Object.keys(HOUSEHOLD_BASKET) as SpendCategory[]) {
     const money = one[cat] * people;
     if (money <= 0) continue;
@@ -169,9 +169,8 @@ function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, p
     const ids = Object.keys(basket.products) as ProductId[];
     let sum = 0;
     const w = ids.map((id) => {
-      const tilt = Math.pow(Math.max(0.5, wealth) / 4, 2 * (RECIPES[id].prestigeSensitivity - 0.5));
       // Marketing moves how much of the need this good fills, at the expense of the others in its category.
-      const x = basket.products[id]! * tilt * (1 + (lift?.[id] ?? 0));
+      const x = basket.products[id]! * (1 + (lift?.[id] ?? 0));
       sum += x;
       return x;
     });
@@ -230,7 +229,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       if (!last || !Object.keys(last.spent).length) return old;
       const lc = livingCosts(s, city);
       const mix: Partial<Record<ProductId, number>> = {};
-      addDemand(mix, householdSpending(last.wage[k], lc), 1, last.wage[k] / lc.survival, s.adLift);
+      addDemand(mix, householdSpending(last.wage[k], lc), 1, s.adLift);
       let want = 0, missed = 0;
       for (const id of Object.keys(mix) as ProductId[]) {
         const b = last.budget[id] ?? 0;
@@ -273,7 +272,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       const one = householdSpending(pay, costs);
       addSpending(spending, one, people);
       const mine: Partial<Record<ProductId, number>> = {};
-      addDemand(mine, one, people, pay / costs.survival, s.adLift);
+      addDemand(mine, one, people, s.adLift);
       // Heating and cooling: households want more power in summer and winter and less in between.
       if (mine[POWER]) mine[POWER] *= seasonalDemand(POWER, s.tick + 1);
       for (const id of Object.keys(mine) as ProductId[]) { mine[id] = Math.floor(mine[id]!); dollars[id] = (dollars[id] ?? 0) + mine[id]!; }
@@ -316,7 +315,7 @@ export function weekBudgets(s: GameState, city: number): Pick<HouseholdGroup, 'w
   const costs = livingCosts(s, s.cities![city]);
   return (economyOf(s)[city].groups ?? []).map(({ people, wealth }) => {
     const budget: HouseholdGroup['budget'] = {};
-    addDemand(budget, householdSpending(wealth * costs.survival, costs), people, wealth, s.adLift);
+    addDemand(budget, householdSpending(wealth * costs.survival, costs), people, s.adLift);
     return { wealth, budget };
   });
 }
@@ -384,13 +383,6 @@ export function originsOf(s: GameState, id: ProductId): number[] {
   const made = [...new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0).map((f) => f.city ?? 0))];
   return made.length ? made : [s.facilities[0]?.city ?? 0];
 }
-/** Cheapest freight per unit into a city from any of the given origin cities. */
-export function cheapestFreight(s: GameState, id: ProductId, origins: number[], to: number): number {
-  let best = Infinity;
-  for (const o of origins) best = Math.min(best, freightPerUnit(s, id, o, to));
-  return Number.isFinite(best) ? best : 0;
-}
-
 /** The exchange's weekly supply of a product to buyers: its base depth plus a multiple of what all companies need. */
 export function buyDepth(s: GameState, id: ProductId): number {
   return tunedRecipes()[id].depthMilli + K.exchangeDepthPerNeed * (s.realmNeeds?.[id] ?? 0);

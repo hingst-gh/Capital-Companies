@@ -146,7 +146,9 @@ describe('the money', () => {
     expect(earned(s, 'Ann')).toEqual({ units: week(s, 'Cat')!.made, income: paid, week: { tick: s.tick, cover: expect.any(Number), used: cents(week(s, 'Cat')!.made, REF), units: week(s, 'Cat')!.made, income: paid } });
     // Better goods sell for more, so the revenue of the week is not compared, only what the licence itself moves: with no offer in force nothing does.
     const a = s.ledger, b = free.ledger;
-    expect(-(a.revenue - b.revenue)).toBeGreaterThanOrEqual(paid);
+    // Ann's own store may sell a little less in the same week, as Cat's better goods draw some of its shoppers. All the rest of the difference is the royalty.
+    const own = (x: GameState): number => Object.values(x.flows).reduce((n, f) => n + (f?.revenue ?? 0), 0);
+    expect(-(a.revenue - b.revenue) - (own(s) - own(free))).toBe(paid);
     expect(Math.abs(a.incomeTax - b.incomeTax - K.corpTaxRate * (E.pretaxIncome(a) - E.pretaxIncome(b)))).toBeLessThanOrEqual(1);
     expect(a.incomeTax).toBeGreaterThan(b.incomeTax);
   });

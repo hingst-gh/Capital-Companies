@@ -48,8 +48,21 @@ jobs:
           PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          SERVE_GAME: ${{ vars.SERVE_GAME }}
+          EMAIL_SIGN_IN: ${{ vars.EMAIL_SIGN_IN }}
+          LIMIT_SIGN_IN: ${{ vars.LIMIT_SIGN_IN }}
         run: |
-          for name in PROJECT REGION PROVIDER ALLOWED_ORIGIN EMAIL_FROM; do
+          # A slip in a switch must not pass for "off"
+          if [[ ! "$SERVE_GAME,$LIMIT_SIGN_IN,$EMAIL_SIGN_IN" =~ ^1?,(1|open)?,(off)?$ ]]; then
+            echo "::error::SERVE_GAME is 1 or not there, LIMIT_SIGN_IN is 1, open or not there, EMAIL_SIGN_IN is off or not there. See docs/cloud-setup.md"; exit 1
+          fi
+          if [ "$SERVE_GAME" = 1 ] && [ -z "$LIMIT_SIGN_IN" ]; then
+            echo "::error::The page is served at a public address. Set LIMIT_SIGN_IN to 1, or to open if everybody may join"; exit 1
+          fi
+          needed=(PROJECT REGION PROVIDER)
+          if [ "$SERVE_GAME" != 1 ]; then needed+=(ALLOWED_ORIGIN); fi
+          if [ "$EMAIL_SIGN_IN" != off ]; then needed+=(EMAIL_FROM); fi
+          for name in "${needed[@]}"; do
             if [ -z "${!name}" ]; then echo "::error::The environment production has no value for $name. See docs/cloud-setup.md"; exit 1; fi
           done
           number=${PROVIDER#projects/}
@@ -117,17 +130,27 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
           COOKIE_DOMAIN: ${{ vars.COOKIE_DOMAIN }}
+          SERVE_GAME: ${{ vars.SERVE_GAME }}
+          EMAIL_SIGN_IN: ${{ vars.EMAIL_SIGN_IN }}
+          LIMIT_SIGN_IN: ${{ vars.LIMIT_SIGN_IN }}
         run: |
           url=$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(status.url)')
           echo "::add-mask::$url"
           echo "URL=$url" >> "$GITHUB_ENV"
+          # A test at the server's own address: the page comes from the server too. Nobody has to write the address down where this log would show it
+          if [ "$SERVE_GAME" = 1 ]; then ALLOWED_ORIGIN=$url; fi
+          # Only the check above asks for the word open. The server knows 1 or nothing
+          if [ "$LIMIT_SIGN_IN" = open ]; then LIMIT_SIGN_IN=''; fi
           # ^|^ makes | the separator, as a value may have a comma
-          settings="^|^TRUSTED_PROXIES=1|DB_CONNECTIONS=8|ALLOWED_ORIGIN=$ALLOWED_ORIGIN|API_ADDRESS=${API_ADDRESS:-$url}|EMAIL_FROM=$EMAIL_FROM"
-          for name in EMAIL_PROVIDER GOOGLE_CLIENT_ID PASSKEY_RP_ID COOKIE_DOMAIN; do
+          settings="^|^TRUSTED_PROXIES=1|DB_CONNECTIONS=8|ALLOWED_ORIGIN=$ALLOWED_ORIGIN|API_ADDRESS=${API_ADDRESS:-$url}"
+          for name in EMAIL_FROM EMAIL_PROVIDER GOOGLE_CLIENT_ID PASSKEY_RP_ID COOKIE_DOMAIN SERVE_GAME EMAIL_SIGN_IN LIMIT_SIGN_IN; do
             if [ -n "${!name}" ]; then settings+="|$name=${!name}"; fi
           done
-          secrets=DATABASE_URL=database-url:latest,AUTH_SECRET=auth-secret:latest,EMAIL_API_KEY=email-api-key:latest
+          secrets=DATABASE_URL=database-url:latest,AUTH_SECRET=auth-secret:latest
+          if [ "$EMAIL_SIGN_IN" != off ]; then secrets+=,EMAIL_API_KEY=email-api-key:latest; fi
           if [ -n "$GOOGLE_CLIENT_ID" ]; then secrets+=,GOOGLE_CLIENT_SECRET=google-client-secret:latest; fi
+          # The addresses are personal, so they are a secret and never a variable
+          if [ "$LIMIT_SIGN_IN" = 1 ]; then secrets+=,ALLOWED_EMAILS=allowed-emails:latest; fi
           gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" --image="$IMAGE" --port=8080 \
             --set-env-vars="$settings" --set-secrets="$secrets" --set-cloudsql-instances="$PROJECT:$REGION:game-db" \
             --cpu=1 --memory=1Gi --min-instances=0 --max-instances=1 --concurrency=250 --timeout=30 \

@@ -7,7 +7,7 @@ import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
 import { Join } from './door/Join.tsx';
 import { Landing } from './door/Landing.tsx';
 import { backFromGoogle } from './door/auth.ts';
-import { GOOGLE_FAILED, LINK_FAILED, LINK_MISMATCH } from './door/rules.ts';
+import { GOOGLE_FAILED, LINK_FAILED, LINK_MISMATCH, NOT_INVITED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { Desk, weekLines } from './Desk.tsx';
 import { useDesktop, useKeys } from './desktop.ts';
@@ -53,7 +53,7 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
   const enter = (account: string | null, unknown = '') => { client.actAs(account); setDev(account); setPrefs(account ? { devAccount: account, devIn: true } : { devIn: false }); setOpen(null); setTab('brief'); store.start(unknown); };
   useEffect(() => {
     const back = backFromGoogle(), account = firstAccount || (prefs.devIn && !back ? prefs.devAccount : '');
-    enter(account || null, account ? ACCOUNT_GONE : back === 'ok' ? COOKIE_GONE : back ? GOOGLE_FAILED : '');
+    enter(account || null, account ? ACCOUNT_GONE : back === 'ok' ? COOKIE_GONE : back === 'uninvited' ? NOT_INVITED : back ? GOOGLE_FAILED : '');
     if (back === 'failed' || back === 'mismatch') setToast(back === 'failed' ? LINK_FAILED : LINK_MISMATCH); // seen only by somebody who is signed in
     const look = () => { if (!document.hidden) store.poke(); else void settings.flush(); }, leave = () => void settings.flush();
     document.addEventListener('visibilitychange', look); window.addEventListener('online', look); window.addEventListener('pagehide', leave);

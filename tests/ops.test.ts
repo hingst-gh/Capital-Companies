@@ -204,6 +204,9 @@ describe('exploit detectors: each fires on a planted case and not just under it'
     expect(erased).toMatchObject([{ severity: 'likely', who: ['z'], evidence: { resets: 3, chosen: 2, failed: 0, wiped: 1, grantsDrawn: 700_000_00 } }]);
     // Told again once the player is back: still one wipe, dated when it happened.
     expect(O.frequentResets(world([reset('a', 10), wipe('a', 40, undefined, 700_000_00), wipe('a', 70, 'z'), reset('z', 90)]), R)).toMatchObject([{ who: ['z'], evidence: { resets: 3, wiped: 1, weeks: 80, grantsDrawn: 700_000_00 } }]);
+    // A grant with no restart written before it stands for one; a grant that follows a written restart adds none.
+    expect(O.frequentResets(world([grant('a', 10, 1_00), reset('a', 60), reset('a', 110)]), R)).toMatchObject([{ evidence: { resets: 3 } }]);
+    expect(O.frequentResets(world([reset('a', 10), grant('a', 12, 1_00), reset('a', 60), grant('a', 60, 1_00)]), R)).toEqual([]);
     // An erased account nobody came back from is one restart and no more.
     expect(O.frequentResets(world([reset('a', 10), wipe('a', 40)]), R)).toEqual([]);
     // Large grants make it stronger; small ones do not.

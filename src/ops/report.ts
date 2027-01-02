@@ -29,7 +29,8 @@ export function buildReport(records: TickRecord[], rules: WatchRules = DEFAULT_R
     if (r.ms !== undefined) maxMs = Math.max(maxMs ?? 0, r.ms);
     for (const c of r.companies) if (!c.balanced) unbalanced++;
   }
-  const grantsPaid = eventsOf(records, 'grant').reduce((a, e) => a + e.amount, 0), worth = (last?.founders ?? []).reduce((a, f) => a + f.netWorth, 0);
+  // An erased account's new starting money is written on the wipe itself, not as a grant.
+  const grantsPaid = eventsOf(records, 'grant').reduce((a, e) => a + e.amount, 0) + eventsOf(records, 'wipe').reduce((a, e) => a + e.grant, 0), worth = (last?.founders ?? []).reduce((a, f) => a + f.netWorth, 0);
   return {
     from: records[0]?.tick ?? 0, to: last?.tick ?? 0, founders: last?.founders.length ?? 0, companies: last?.companies.length ?? 0,
     goals: GOALS.map((g) => g.measure(records, rules)), flags: runExploitChecks(records, rules),

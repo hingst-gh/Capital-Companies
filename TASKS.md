@@ -877,6 +877,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Views (`me.facilities[].prestige`, `me.buying[].inputs[].floor`, `cities[].stores`), screens in both apps (`src/stores/parts.tsx`), help
 - [x] On clearance is only what the coming week would offer (`clearsNow`, by the same `forShelf` the week sells from), so goods held as supplies are not listed or marked
 - [x] A warning at the clearance setting, in both apps, when the line is above what suppliers offer (`shelfSupply`, `emptyWords`); the live app works it out from the offers in `me.buying`
+- [x] The warning judges the highest line among the stores of the kind and names the other stores it empties, or the one whose line decides (`storesBeside`, `me.facilities[].clearBelow`); goods on clearance show their quality with one decimal
 - [ ] The focus factor on the ceiling (`PRESTIGE_HOOKS.focus`): it is in the formula and stands at 1
 - [ ] Calibrate the settings against a full run
 

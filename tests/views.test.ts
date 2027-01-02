@@ -544,7 +544,7 @@ describe('the shape of a view', () => {
       [v.me.company, 'id name rating life load frozen rejoining'],
       [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough roughBefore'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
-      [f, 'prestige lab id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional premium saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct waitsForMachines automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
+      [f, 'prestige clearBelow lab id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional premium saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct waitsForMachines automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
       [f.hoursPerUnit, 'now normal'],
       [f.space, 'floor employees hours'],
       [v.me.facilities.find((x) => x.climate)!.climate, 'suits penalty'],

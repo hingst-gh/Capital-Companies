@@ -45,23 +45,35 @@ export function ClearanceGoods({ goods, name, write: w }: { goods: readonly Clea
   return (
     <div className="tw" data-help="clearance-goods"><table className="t">
       <thead><tr><th scope="col">On clearance</th><th scope="col">Q</th><th scope="col">Sold, wk</th><th scope="col">Went for</th></tr></thead>
-      <tbody>{goods.map((g) => <tr key={g.product}><th scope="row">{name(g.product)}</th><td>{g.quality === null ? <span className="muted">gone</span> : Math.round(g.quality)}</td><td>{w.units(g.units ?? 0)}</td><td>{g.price === null ? '–' : w.price(g.price)}</td></tr>)}</tbody>
+      <tbody>{goods.map((g) => <tr key={g.product}><th scope="row">{name(g.product)}</th><td>{g.quality === null ? <span className="muted">gone</span> : g.quality.toFixed(1)}</td><td>{w.units(g.units ?? 0)}</td><td>{g.price === null ? '–' : w.price(g.price)}</td></tr>)}</tbody>
     </table></div>
   );
 }
 /** Where a good for the shelves can come from: the best quality a supplier offers at a price our limits allow, the best at any price, and the quality we make ourselves. Null where there is none. */
 export interface Supply { product: string; best: number | null; dear: number | null; made: number | null }
-/** What a clearance line would leave a store without, as it buys nothing under that line. Null while every good can still be had, or while it is not the line that keeps it away. */
-export function emptyWords(line: number | null | undefined, goods: readonly Supply[]): string | null {
-  if (!line) return null;
-  const has = (q: number | null): boolean => q !== null && q >= line, gone = goods.filter((g) => !has(g.best) && !has(g.made)), n = gone.length;
+/** Another store of ours of the same kind: its building and city, and the line it will have. */
+export interface Beside { at: string; line: number | null }
+/** "at A", "at A and at B", "at A, at B and 2 more". `first` stands before them. */
+const places = (stores: readonly Beside[], first: readonly string[] = []): string => {
+  const more = stores.length - 2, all = [...first, ...stores.slice(0, 2).map((x) => `at ${x.at}`), ...(more > 0 ? [`${more} more`] : [])];
+  return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`;
+};
+/**
+ * What the clearance line would leave a store without, as it buys nothing under that line. Stores of a kind buy by the highest line among them, so that one is
+ * judged: this store's own `line`, or a higher one of the stores `beside` it. Null while every good can still be had, or while it is not the line that keeps it away.
+ */
+export function emptyWords(line: number | null | undefined, goods: readonly Supply[], beside: readonly Beside[] = []): string | null {
+  const own = line ?? 0, top = Math.max(own, ...beside.map((x) => x.line ?? 0));
+  if (!top) return null;
+  const has = (q: number | null): boolean => q !== null && q >= top, gone = goods.filter((g) => !has(g.best) && !has(g.made)), n = gone.length;
   if (!gone.some((g) => g.best !== null)) return null;
-  const at = `at Q${line} or better${gone.some((g) => has(g.dear)) ? ' within our price limits' : ''}`;
-  return n === goods.length ? `No supplier offers any of this store's goods ${at}. The shelves would stay empty.`
-    : `${n} of ${goods.length} goods ${n === 1 ? 'has' : 'have'} no supplier ${at}. ${n === 1 ? 'That shelf' : 'Those shelves'} would stay empty.`;
+  const at = `at Q${top} or better${gone.some((g) => has(g.dear)) ? ' within our price limits' : ''}`;
+  const none = n === goods.length ? `No supplier offers any of this store's goods ${at}.` : `${n} of ${goods.length} goods ${n === 1 ? 'has' : 'have'} no supplier ${at}.`;
+  if (top > own) return `The line of Q${top} ${places(beside.filter((x) => x.line === top))} decides what stores of this kind buy. ${none}`;
+  return `${none} ${n === goods.length ? 'The shelves' : n === 1 ? 'That shelf' : 'Those shelves'} would stay empty${beside.length ? ` ${places(beside, ['here'])}` : ''}.`;
 }
 /** The same as a line under the clearance setting. */
-export const EmptyShelves = ({ line, goods }: { line: number | null | undefined; goods: readonly Supply[] }) => { const text = emptyWords(line, goods); return text && <span className="t2" role="status"><span className="amber" data-help="clearance-empty">{text}</span></span>; };
+export const EmptyShelves = ({ line, goods, beside }: { line: number | null | undefined; goods: readonly Supply[]; beside?: readonly Beside[] }) => { const text = emptyWords(line, goods, beside); return text && <span className="t2" role="status"><span className="amber" data-help="clearance-empty">{text}</span></span>; };
 /** A store that sells goods of less than `below` off, and which goods it has to sell off now, as the lists of goods need to know it. */
 export interface Line { store: string; below: number; goods: readonly string[] }
 /** Said of a good that at least one of our stores sells off. Null when none does. */

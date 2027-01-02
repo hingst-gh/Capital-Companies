@@ -231,7 +231,7 @@ describe('the page of a building', () => {
     expect(row()).toMatchObject({ minQ: 20, floor: 45 });
     for (const o of row().offers) if (o.quality! < 45) expect(o.inReach).toBe(false);
     expect(own(c).buying.filter((b) => b.building !== 'C5').every((b) => b.inputs.every((i) => i.floor === null))).toBe(true);
-    f.buildTicksLeft = 2; expect(own(c).facilities.find((x) => x.id === f.id)!.prestige).toBeNull();
+    f.buildTicksLeft = 2; expect(own(c).facilities.find((x) => x.id === f.id)).toMatchObject({ prestige: null, clearBelow: 45 });
   });
   it('says of a lab what it works on and what a week of that adds, and of no other building', () => {
     const c = small(); expect(E.build(c, 'T14', 0)).toBeNull();

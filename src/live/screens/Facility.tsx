@@ -22,7 +22,7 @@ import { RetoolBanner, RetoolOff } from '../../switching/parts.tsx';
 import { SiteWindow } from './siteWindows.tsx';
 import { ListedMachines } from './UsedMachines.tsx';
 import type { SiteAct } from './siteWindows.tsx';
-import { buildingOf, cityOf, condition, failing, goodsOf, isStore, machinesWanted, marketOf, optional, periodLabel, productOf, shelfSupply, siteName, storable } from './look.ts';
+import { buildingOf, cityOf, condition, failing, goodsOf, isStore, machinesWanted, marketOf, optional, periodLabel, productOf, shelfSupply, siteName, storable, storesBeside } from './look.ts';
 import type { Site } from './look.ts';
 
 type Machines = NonNullable<Site['machines']>;
@@ -155,7 +155,7 @@ function PrestigePart({ v, f, x, idle }: { v: PlayerView; f: Site; x: NonNullabl
       <PrestigeFigures x={x} name={productOf} />
       {x.clearance && <>
         <Sec title="Clearance" right="applies next cycle" />
-        <div className="rows"><Step v={v} idle={idle} of={SETTINGS.clearance(f.id)} name="Clear goods under" label="Clearance quality" none="off" offAt={0} start={rules()?.buildings.standardQuality ?? limitsOf('quality').step ?? null} clear="no clearance" show={(q) => `Q${count(q)}`} notes={clearanceNotes} warn={(q) => <EmptyShelves line={q} goods={shelfSupply(v, f.recipe)} />} /></div>
+        <div className="rows"><Step v={v} idle={idle} of={SETTINGS.clearance(f.id)} name="Clear goods under" label="Clearance quality" none="off" offAt={0} start={rules()?.buildings.standardQuality ?? limitsOf('quality').step ?? null} clear="no clearance" show={(q) => `Q${count(q)}`} notes={clearanceNotes} warn={(q) => <EmptyShelves line={q} goods={shelfSupply(v, f.recipe)} beside={storesBeside(v, f)} />} /></div>
         <ClearanceGoods goods={x.clearance.goods} name={productOf} write={{ price, units: qty }} />
       </>}
     </>

@@ -203,6 +203,8 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     /** A lab: the product it researches, and what a week at full work adds to our own research on it, as a share of the bar. Its crew and costs are where every building has them. */
     lab: isLab(f.recipe) ? { product: f.researching ?? null, perWeek: f.researching ? num(E.researchOf(c, f.recipe, E.capacityOf(f, c.tick + 1), f.researching)) : null } : null,
     prestige: prestigeView(c, f),
+    /** A store's clearance line, also while it is being built or expanded and has no `prestige` here: it still counts for what all our stores of the kind buy. */
+    clearBelow: num(f.clearBelow),
     peaker: f.peaker ? pick(f.peaker, 'on', 'minPrice') : null,
     machines: machinesView(c, f),
     /** Closed for retooling: what it will make, the level it reopens at, and the weeks left. */

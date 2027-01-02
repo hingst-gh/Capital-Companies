@@ -114,6 +114,8 @@ export function clearanceLine(c: GameState, store: ProductId): number | undefine
   for (const f of c.facilities) if (f.recipe === store && f.clearBelow !== undefined && !(line! >= f.clearBelow)) line = f.clearBelow;
   return line;
 }
+/** The company's other stores of the same kind: they sell from one stock with this one, and the highest line among them all holds for what each of them buys. */
+export const storesBeside = (c: GameState, f: Facility): Facility[] => (isStore(f.recipe) ? c.facilities.filter((x) => x.id !== f.id && x.recipe === f.recipe) : []);
 /** What a store got for a unit of a good on average in its last weeks with sales off the shelf, in cents, or null. */
 export function lastSoldAt(f: Facility, id: ProductId): number | null {
   let units = 0, paid = 0;

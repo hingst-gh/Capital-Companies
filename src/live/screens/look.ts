@@ -2,9 +2,9 @@
 import { MONTH_WEEKS, MONTHS, QUARTER_WEEKS, YEAR_WEEKS, pct } from '../format.ts';
 import { buildingName as buildingOf, productName, productOf as productIn, rules, storable } from '../catalog.ts';
 import { belowLine } from '../../stores/parts.tsx';
-import type { Line, Supply } from '../../stores/parts.tsx';
+import type { Beside, Line, Supply } from '../../stores/parts.tsx';
 import { retoolText } from '../../switching/parts.tsx';
-import { waitingValue } from '../setting.ts';
+import { SETTINGS, chosen, waitingValue } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 
 export type Site = PlayerView['me']['facilities'][number];
@@ -80,4 +80,9 @@ export function shelfSupply(v: PlayerView, store: string): Supply[] {
     return [{ product, best: top(within.map((o) => o.quality)), dear: top(i.offers.map((o) => o.quality)), made: top(v.me.facilities.filter((f) => f.recipe === product && f.buildTicksLeft === 0 && !f.paused && !f.retool).map((f) => f.lastQuality ?? null)) }];
   });
 }
+/** Our other stores of this kind and their lines, with the changes that wait. The level tells two in one city apart. A building at work has no `prestige`, so its line stands by itself. */
+export const storesBeside = (v: PlayerView, f: Site): Beside[] => v.me.facilities.filter((x) => x.id !== f.id && x.recipe === f.recipe).map((x, _, all) => {
+  const line = chosen(v, SETTINGS.clearance(x.id));
+  return { at: `${buildingOf(x.recipe)}${[f, ...all].some((y) => y.id !== x.id && y.city === x.city) ? ` L${x.level}` : ''}, ${cityOf(v, x.city)}`, line: (line === undefined ? x.clearBelow : line) ?? null };
+});
 export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'OpsX' : o.kind === 'import' ? 'Import desk' : 'A company');

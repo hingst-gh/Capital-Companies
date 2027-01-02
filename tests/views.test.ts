@@ -132,6 +132,8 @@ describe('what is private about another company', () => {
     // A second person plays too. Each looks and each is looked at, with shares and bonds of their own.
     const start = world();
     expect(E.joinWorld(start, { name: 'Second Street' })).toEqual(expect.any(Object));
+    // The first has spent what it had on its chain, so its founder puts in what the building takes.
+    start.personal.cash += 150_000_00; expect(E.inject(start, 150_000_00)).toBeNull();
     for (const c of E.humansOf(start)) expect(E.build(c, 'F18', undefined, E.wholeLine(c))).toBeNull();
     E.advance(start, 6);
     const later = start, third = E.computersOf(start)[3], people = E.humansOf(start).length, all = E.companiesOf(start).length;

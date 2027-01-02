@@ -40,7 +40,7 @@ export const capacityIn = (w: World, city: number): Partial<Record<ProductId, nu
 type Needs = Map<ProductId, Map<GameState, number>>;
 export function needsOf(w: World): Needs {
   const out: Needs = new Map();
-  for (const c of E.runningOf(w)) for (const [id, n] of E.weeklyNeeds(c, w.tick)) if (n > 0) { if (!out.has(id)) out.set(id, new Map()); out.get(id)!.set(c, n); }
+  for (const c of E.runningOf(w)) for (const [id, n] of E.weeklyUse(c, w.tick)) if (n > 0) { if (!out.has(id)) out.set(id, new Map()); out.get(id)!.set(c, n); }
   return out;
 }
 /** What companies use of a product a week, for everybody. Null where it is left out. */

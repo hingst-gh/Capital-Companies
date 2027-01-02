@@ -16,12 +16,13 @@ import { GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { bookRights, ownersWillFund } from './shares.ts'; // capital-markets:
+import { weeklyCosts } from './credit.ts';
 import { blockRent, climateSuits, climateYield, fitOf, publishLand, recountLand } from './districts.ts';
 import { computersOf, humansOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, makerQuality, takesPremium } from './company.ts';
+import { baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, growStep, idleStores, makerQuality, storeFill, takesPremium } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { openPrestige } from './prestige.ts';
 import { economyOf, governmentWants, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
@@ -222,12 +223,36 @@ export function entryStep(s: GameState): void {
 /**
  * Whether there is work for more sites. A maker of government goods knows its whole market: it adds one only when all makers,
  * the player among them, would still be full enough to keep it. With a handful of plants, growing on a busy week alone would
- * open one and close it again month after month.
+ * open one and close it again month after month. So it is with any small block, where one step is so large that the custom it
+ * has now would leave the new total under the closing line: it has to see the rest of the custom in what its market wants.
  */
-function ordersFor(c: GameState, id: ProductId, step: number): boolean {
-  if (!GOVERNMENT_SUPPLIED.has(id)) return true;
-  const made = (c.realmSites?.[id] ?? []).reduce((a, n) => a + n, 0);
-  return (made + step * tunedRecipes()[id].capacityMilli) * K.aiShrinkBelow <= governmentWants(c, id);
+function ordersFor(c: GameState, f: Facility, step: number): boolean {
+  const id = f.recipe, one = tunedRecipes()[id].capacityMilli, sites = c.realmSites?.[id] ?? [];
+  const all = sites.reduce((a, n) => a + n, 0), roomFor = (made: number, wanted: number): boolean => (made + step * one) * K.aiShrinkBelow <= wanted;
+  if (GOVERNMENT_SUPPLIED.has(id)) return roomFor(all, governmentWants(c, id));
+  // A store's format says little of what it would sell, as other formats and direct sales take their part. So it goes through a week's shopping.
+  if (isStore(id)) return storeFill!(c, id, f.city ?? 0, step) >= K.aiStoreGrowFill;
+  if (countOf(f) >= (countOf(f) + step) * K.aiShrinkBelow) return true;
+  const econ = economyOf(c);
+  // A household service has the custom of its own city. Anything else goes to every city and to the companies that use it.
+  if (sellsLocally(id)) return roomFor(sites[f.city ?? 0] ?? 0, (econ[f.city ?? 0]?.demand[id] ?? 0) + (c.realmNeeds?.[id] ?? 0));
+  const used = (c.realmNeeds?.[id] ?? 0) + householdsWant(c, id);
+  return used <= 0 || roomFor(all, used); // what nobody here uses goes to the outside book
+}
+/** How many of a block's buildings to open in one step: a share of them, or as many of that as the cash kept for it pays for, with some weeks of costs left over. */
+function affordableStep(c: GameState, f: Facility): number {
+  const most = growStep(countOf(f)), each = blockCost(f.recipe, 1, 1), cash = c.ledger.cash, may = cash * K.aiGrowCashShare;
+  if (each * most < may) return most;
+  return Math.max(0, Math.min(most, Math.ceil(Math.min(may, cash - K.aiGrowKeepWeeks * weeklyCosts(c)) / each) - 1));
+}
+/**
+ * How many of an idle block's buildings to close. Never so many that the custom it has would fill the rest and have them built again, except for stores:
+ * those test by a week's shopping what one more would sell (`ordersFor`), so the rest can be full and turn some shoppers away without growing again.
+ */
+function idleSites(id: ProductId, n: number, util: number): number {
+  let cut = idleStores(n, util);
+  while (!isStore(id) && cut > 0 && util * n > K.aiGrowAbove * (n - cut)) cut--;
+  return cut;
 }
 /** Sells all of a block, for what such a sale brings. Its caller takes it off the company's list. */
 export function sellBlock(c: GameState, f: Facility): void {
@@ -263,14 +288,13 @@ export function rivalStep(c: GameState): void {
     const added: Facility[] = [];
     for (const f of c.facilities) {
       const n = countOf(f);
-      const step = Math.max(1, Math.round(n * K.aiGrowStep));
       // Mines whose deposit is giving out with no new one found close as they go, and their crews with them.
       const util = f.lastUtil * reserveFactor(f);
-      const busy = util > 0.97 && ordersFor(c, f.recipe, step);
+      const busy = util > K.aiGrowAbove;
       const idle = util < K.aiShrinkBelow;
       if (busy) {
-        const cost = blockCost(f.recipe, 1, 1) * step;
-        if (cost < l.cash * 0.5) {
+        const step = affordableStep(c, f), cost = blockCost(f.recipe, 1, 1) * step;
+        if (step > 0 && ordersFor(c, f, step)) {
           post(l, { ppe: cost, cash: -cost }, c.cf, 'investing');
           // Shippable goods can be made anywhere, so new capacity goes where its labor is cheapest; the rest grows where its customers are.
           const to = sellsLocally(f.recipe) ? -1 : cheapestCity(c, f.recipe, step);
@@ -281,15 +305,15 @@ export function rivalStep(c: GameState): void {
           }
           g.book += cost; g.count = countOf(g) + step;
           // The next maker to decide this week sees that this order is taken.
-          if (GOVERNMENT_SUPPLIED.has(f.recipe) && c.realmSites?.[f.recipe]) c.realmSites[f.recipe]![g.city ?? 0] += step * tunedRecipes()[f.recipe].capacityMilli;
+          if (c.realmSites?.[f.recipe]) c.realmSites[f.recipe]![g.city ?? 0] += step * tunedRecipes()[f.recipe].capacityMilli;
         }
       } else if (idle && n === 1 && util < K.aiCloseBelow && c.facilities.some((x) => x !== f && x.recipe === f.recipe)) {
         // A lone building with next to no custom is sold; the company's other sites carry the product.
         sellBlock(c, f);
         closed.push(f);
       } else if (idle && n > 1) {
-        // The emptier it sits, the more of it they close, up to a quarter a month.
-        const cut = Math.min(n - 1, Math.max(1, Math.round(n * Math.min(K.aiShrinkMax, 1 - util / K.aiPlanUtil))));
+        const cut = idleSites(f.recipe, n, util);
+        if (!cut) continue;
         const share = cut / n;
         const book = Math.round(f.book * share), dep = Math.round(f.accumDep * share);
         const proceeds = Math.round((book - dep) * K.aiShrinkRecovery);

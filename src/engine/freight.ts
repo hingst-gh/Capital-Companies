@@ -29,10 +29,12 @@ function carry(c: GameState, p: ProductId, weights: number[] | undefined, city: 
   weights.forEach((w, other) => { if (w > 0) sum += w * (inbound ? freightPerUnit(c, p, other, city) : freightPerUnit(c, p, city, other)); });
   return sum / total;
 }
+/** Freight to bring a unit of an input to `city` from where the realm makes it, in cents. */
+export const inputFreight = (c: GameState, input: ProductId, city: number): number => carry(c, input, c.realmSites?.[input], city, true);
 /** Freight to bring in the inputs for one unit of `id` made in `city`, in cents. `premium`: its premium inputs too. */
 export function inboundFreight(c: GameState, id: ProductId, city: number, premium = false): number {
   let sum = 0;
-  for (const i of tunedRecipes()[id].inputs) if (!i.optional || (premium && i.premium !== undefined)) sum += i.qty * carry(c, i.productId, c.realmSites?.[i.productId], city, true);
+  for (const i of tunedRecipes()[id].inputs) if (!i.optional || (premium && i.premium !== undefined)) sum += i.qty * inputFreight(c, i.productId, city);
   return sum;
 }
 /** Where a product's customers are, by city: buildings that use it (by size) and, if asked, households (by what they want). */

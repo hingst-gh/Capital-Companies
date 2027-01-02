@@ -372,13 +372,13 @@ export function dividendRefusal(s: GameState, amount: number, drawn = 0): string
 }
 
 // --- computer-run issuers --------------------------------------------------------------------------
-/** What growing its full buildings would cost a company, counting only steps its cash is too thin to pay. */
+/** What growing its full buildings would cost a company, counting only steps its cash is too thin to pay in full. */
 export function blockedGrowth(c: GameState): number {
   let sum = 0;
   for (const f of c.facilities) {
-    if (f.lastUtil <= 0.97) continue; // the same test and step as `rivalStep`
+    if (f.lastUtil <= K.aiGrowAbove) continue; // the same test and step as `rivalStep`
     const cost = blockCost(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep));
-    if (cost >= c.ledger.cash * 0.5) sum += cost;
+    if (cost >= c.ledger.cash * K.aiGrowCashShare) sum += cost;
   }
   return sum;
 }

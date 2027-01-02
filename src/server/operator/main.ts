@@ -1,7 +1,7 @@
 /**
  * The operator's commands, against the database in DATABASE_URL (as for `npm run tick`). See docs/operator-tools.md.
  *   npm run operator -- copy save <name> | copy list | copy restore <name> [--keep-players | --detach-players] | copy delete <name>
- *   npm run operator -- reset players | reset economy | reset world [--seed <n>] | rebalance [--over <n>] | rebalance stop
+ *   npm run operator -- reset players | reset economy | reset world [--seed <n>] [--grow <weeks>] | rebalance [--over <n>] | rebalance stop
  *   npm run operator -- compare [<copy>] [--with rebalance | --with reset-economy] [--set K.<name>=<number>] | report [--weeks <n>] [--json] | name <new name> | log
  * A command that changes the world only shows what it would do, until it gets `--confirm <world name>`. `--world <n>` picks another world than 1.
  */
@@ -17,7 +17,8 @@ const USAGE = `Usage: npm run operator -- <command> [--confirm <world name>] [--
   copy restore <name> [--keep-players | --detach-players]
   copy delete <name>
   reset players            every player back to the join page, the economy carries on
-  reset world [--seed <n>] a new world, every player back to the join page
+  reset world [--seed <n>] [--grow <weeks>]
+                           a new world, every player back to the join page; --grow plays it forward without players first
   reset economy            new computer-run companies, prices and wages; players keep what they have
   rebalance [--over <n>]   bring saved numbers in line with today's settings, over n weeks (4)
   rebalance stop
@@ -34,7 +35,7 @@ const fail = (why: string): never => { console.error(why); process.exit(1); };
 function read(): { command: Command; worldId: number; confirm?: string } | string {
   let parsed;
   try {
-    parsed = parseArgs({ allowPositionals: true, options: { confirm: { type: 'string' }, world: { type: 'string', default: '1' }, seed: { type: 'string' }, over: { type: 'string' }, weeks: { type: 'string' }, all: { type: 'boolean' }, json: { type: 'boolean' }, with: { type: 'string' }, set: { type: 'string', multiple: true }, 'keep-players': { type: 'boolean' }, 'detach-players': { type: 'boolean' } } });
+    parsed = parseArgs({ allowPositionals: true, options: { confirm: { type: 'string' }, world: { type: 'string', default: '1' }, seed: { type: 'string' }, grow: { type: 'string' }, over: { type: 'string' }, weeks: { type: 'string' }, all: { type: 'boolean' }, json: { type: 'boolean' }, with: { type: 'string' }, set: { type: 'string', multiple: true }, 'keep-players': { type: 'boolean' }, 'detach-players': { type: 'boolean' } } });
   } catch (e) { return (e as Error).message; }
   const { values: f, positionals: [a = '', b = '', c] } = parsed, rest = parsed.positionals.length, worldId = Number(f.world), two = `${a} ${b}`;
   if (!Number.isInteger(worldId) || worldId < 1) return '--world takes the number of a world';
@@ -42,6 +43,7 @@ function read(): { command: Command; worldId: number; confirm?: string } | strin
   if ((f['keep-players'] || f['detach-players']) && two !== 'copy restore') return 'Only copy restore asks what becomes of the players';
   const shows = a === 'compare' || two === 'reset economy' || (a === 'rebalance' && rest === 1), number = (s: string | undefined): number | undefined => (s === undefined ? undefined : Number(s));
   if (f.seed !== undefined && two !== 'reset world' && !shows) return 'Only reset world, reset economy, rebalance and compare take a --seed';
+  if (f.grow !== undefined && two !== 'reset world') return 'Only reset world takes --grow';
   if ((f.weeks !== undefined && !shows && a !== 'report') || (f.all && !shows)) return 'Only compare, rebalance and reset economy take --weeks and --all, and report takes --weeks';
   if (f.json && a !== 'report') return 'Only report takes --json';
   if ((f.with !== undefined || f.set) && a !== 'compare') return 'Only compare takes --with and --set';
@@ -52,7 +54,7 @@ function read(): { command: Command; worldId: number; confirm?: string } | strin
     (two === 'copy save' || two === 'copy delete') && c !== undefined && rest === 3 ? { do: two, name: c }
     : two === 'copy restore' && c !== undefined && rest === 3 ? { do: two, name: c, players: f['keep-players'] ? 'keep' : f['detach-players'] ? 'detach' : undefined }
     : (two === 'copy list' || two === 'reset players') && rest === 2 ? { do: two }
-    : two === 'reset world' && rest === 2 ? { do: two, ...(f.seed === undefined ? {} : { seed: Number(f.seed) }) }
+    : two === 'reset world' && rest === 2 ? { do: two, ...(f.seed === undefined ? {} : { seed: Number(f.seed) }), ...(f.grow === undefined ? {} : { grow: /^\d+$/.test(f.grow) ? Number(f.grow) : NaN }) }
     : two === 'reset economy' && rest === 2 ? { do: two, ...look }
     : a === 'rebalance' && rest === 1 ? { do: a, over: number(f.over), ...look } : two === 'rebalance stop' && rest === 2 ? { do: two }
     : a === 'compare' && rest <= 2 ? { do: a, name: rest === 2 ? b : undefined, over: number(f.over), with: f.with === 'reset-economy' ? 'reset economy' : f.with as 'rebalance' | undefined, set: f.set, ...look }

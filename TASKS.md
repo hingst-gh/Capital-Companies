@@ -804,6 +804,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
 - [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
+- [x] A new world can be played forward without players before it opens: `npm run tick -- --new --grow <weeks>`, the same for `reset world`, and a field in the deployment (`src/server/starter.ts`, `tests/grow.test.ts`)
+- [ ] The owner decides whether the first test opens on a brand-new world or on one that was played forward
 - [ ] The owner runs the scripts and approves the first deployment
 - [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails
 - [ ] Put it in the cloud
@@ -830,6 +832,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Study again with two well run companies, the gaps in dollars, shares of sales, profit and gross margin and points of return, their spread over the seeds, and the changes made by hand
 - [x] The build preview of a store judges it over the years: a good its makers are out of this week is priced as bought from them, and one that could only be sold at a loss counts for nothing, as stores never sell below cost (`goodMarginQuote`). Preview only, play is unchanged
 - [x] Store preview: a new store's shelf mix and fill come from the week's own shopping rule with one more store in the city, computer-run stores resized to their custom; the "full stores" cliff is gone (error against year 2: 5.1 to 2.3 points, 1.5 from week 36)
+- [x] The preview against what buildings really earned over two years: goods and inputs as `buy` shares an order (`bandQuote`, used by both), makers' real input quality, parcel costs only when shipping to homes, the flat overhead, and a fill time that follows prestige (`fillWeeks`); a new store's starting targets follow what shoppers buy (`shelfShare`)
 - [ ] Owner to decide who gets automatic stocking
 
 ## Changing what a building makes (`src/data/shells.ts`, `src/engine/switching.ts`, `tests/switching.test.ts`)
@@ -877,3 +880,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The charge goes by specializations that span building types (`rangeLoad`): a building type that shares one with the rest weighs like a specialization, a product and its own ingredient inside one weigh like two specializations (`ownChainSteps`), and a company whose products share none pays what it did
 - [x] Each production step after the second costs more than the one before (`K.cuFurtherStepRise`, `furtherStepLoad`), so a whole chain on a new founder's first day runs over the cap and is no longer the best opening; nothing is locked
 - [x] Playtest option `TARGET` (share of the cap to run at) in `npm run playtest:reset`: coasting, at the cap and well over it, for a new and a rich founder
+
+## How computer-run companies grow (`rivalStep` in `src/engine/rivals.ts`, `tests/rivalGrowth.test.ts`)
+- [x] A building is closed only when the rest would stay under the growing line (`idleSites`), and a small block grows only when what its market wants keeps the new total over the closing line (`ordersFor`), so stores no longer open and close by turns; the lines are `K.aiGrowAbove` and `K.aiShrinkBelow`
+- [x] What farms spread to hold their soil counts in `realmNeeds` (`weeklyUse`), so makers of farm chemicals serve the farms and no longer a bottomless outside buyer
+- [x] A maker that cannot pay for a whole step builds the part it can pay for and keeps some weeks of costs (`affordableStep`)
+- [x] A computer-run store block goes through a week's shopping before it grows (`storeFill`), so a small city no longer keeps two half-busy stores; the preview of a player's store (`storeOutlook`) resizes the others by the same rule

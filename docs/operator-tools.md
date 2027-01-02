@@ -25,7 +25,7 @@ npm run operator -- copy restore <name> [--keep-players | --detach-players]
 npm run operator -- copy delete <name>
 npm run operator -- reset players
 npm run operator -- reset economy
-npm run operator -- reset world [--seed <n>]
+npm run operator -- reset world [--seed <n>] [--grow <weeks>]
 npm run operator -- rebalance [--over <weeks>]
 npm run operator -- rebalance stop
 npm run operator -- compare [<copy>] [--with rebalance [--over <weeks>] | --with reset-economy] [--set K.<name>=<number>]...
@@ -113,7 +113,8 @@ start money, the welcome boost and new ids like anybody new, and no wipe is coun
 
 One empty company that nobody plays stays as the world's first, as in a new world: the first person's company is still the root of the state.
 Players do not see it: it is on no leaderboard, not in the list of companies and not in the number on the landing page (`src/server/views/played.ts`). The same goes for other companies
-with nobody behind them, as after `--detach-players`, except that one with listed shares or with bonds stays in the list of companies, as the boards name it.
+with nobody behind them, as after `--detach-players`, except that one with listed shares or with bonds stays in the list of companies, as the boards name it. Its stores are left out of a city's list of stores in the same way.
+It is called `Unplayed Starter Company No. 0` (`src/server/starter.ts`), so that players can have the name `My Company`. A world made before it got that name keeps `My Company` for it until `reset world` (or `reset players`).
 
 ### How much it shakes the economy
 
@@ -148,6 +149,7 @@ reset, restore a copy from before players grew large.
 ## Reset the world
 
 A new world from today's settings (`newWorld`), with the world's number as its seed unless `--seed` gives another. Orders and weeks of the old world go, and a rebalance that is under way ends. The week that is open keeps its times and becomes week 1.
+With `--grow <weeks>`, 200 at most, the new world is first played that many weeks forward without players, as `npm run tick -- --new --grow` does ([the tick job](deploy.md#the-tick-job)); after 60 weeks the open week becomes week 61.
 The government's record of absences starts empty. Every account goes to the join page with sign-ins intact, and people who were waiting for a company ask again. Saved copies stay.
 
 ## Who gains and who loses

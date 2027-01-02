@@ -250,7 +250,7 @@ describe('market share', () => {
     expect(E.marketShares(s, id)!.rows[0].was).toBeNull();
   });
 
-  it('leaves the part the exchange supplied to nobody: services and machines that companies could not make enough of', () => {
+  it('leaves the part the exchange supplied to nobody: power and services that companies could not make enough of', () => {
     const s = E.newGame(2), manager = E.strategies.manager(true), least: Record<string, number> = {};
     for (let i = 0; i < 160; i++) {
       manager(s); for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, E.normalMachines(f.recipe, f.level));
@@ -258,7 +258,9 @@ describe('market share', () => {
       if (s.tick % 4 === 0) for (const id of ALL_PRODUCT_IDS) { const rows = E.marketShares(s, id)!.rows; if (rows.length) { const all = sums(rows); expect(all, `${id} week ${s.tick}`).toBeLessThanOrEqual(1 + 1e-9); least[id] = Math.min(least[id] ?? 1, all); } }
     }
     expect(least.E3).toBeLessThan(0.999);
-    expect(least.M9).toBeLessThan(0.9);
+    // Farm chemicals were short here until their makers planned by what is used in a week (2027-01-02); since then companies make all of them.
+    expect(least.T11).toBeLessThan(0.9);
+    expect(least.M9).toBeGreaterThan(0.98);
     expect(least.F4 ?? 1).toBeCloseTo(1, 9);
   }, 120_000);
 

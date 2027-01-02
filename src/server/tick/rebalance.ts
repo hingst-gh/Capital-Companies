@@ -23,7 +23,7 @@ import { cloneWorld, computersOf, humansOf, runningOf } from '../../engine/realm
 import { addBlock, priceFromCost, realmSiteNeeds, realmSitesOf } from '../../engine/rivals.ts';
 import { equityValue, listingOf, reprice, sharesFor } from '../../engine/shares.ts';
 import type { GameState } from '../../engine/state.ts';
-import { linkRealm, weeklyNeeds } from '../../engine/tick.ts';
+import { linkRealm, weeklyUse } from '../../engine/tick.ts';
 import { newWorld } from '../../engine/world.ts';
 
 type Tier3 = [number, number, number];
@@ -72,7 +72,7 @@ function wants(w: GameState): Partial<Record<ProductId, number>> {
 }
 function needsNow(w: GameState): Partial<Record<ProductId, number>> {
   const out: Partial<Record<ProductId, number>> = {};
-  for (const c of runningOf(w)) for (const [id, n] of weeklyNeeds(c, w.tick + 1)) out[id] = (out[id] ?? 0) + n;
+  for (const c of runningOf(w)) for (const [id, n] of weeklyUse(c, w.tick + 1)) out[id] = (out[id] ?? 0) + n;
   return out;
 }
 const sitesOf = (w: GameState): Partial<Record<ProductId, number>> => {

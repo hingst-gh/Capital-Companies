@@ -12,9 +12,9 @@ import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { newWorld } from '../src/engine/world.ts';
 import { createApp } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { openingWorld, STARTER_NAME } from '../src/server/starter.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import { fullRanks, publicView } from '../src/server/views/index.ts';
 import type { RankBoard } from '../src/shared/api.ts';
@@ -54,7 +54,7 @@ afterAll(async () => { await lite.close(); rmSync(dir, { recursive: true }); });
 beforeEach(async () => {
   await lite.exec('drop schema if exists game cascade; drop schema if exists auth cascade; drop table if exists schema_migrations');
   await migrate(db);
-  const s = newWorld(1);
+  const s = openingWorld(1);
   [unowned, computers] = [E.keyOf(s), E.computersOf(s).length];
   await createWorld(db, 1, s);
   clock = T0 - 330_000;
@@ -101,6 +101,45 @@ describe('a company that no account plays', () => {
     expect(id).not.toBe(ann.id);
     expect(await told(ben.as)).toMatchObject({ people: both, wealth: both, total: 2 });
     expect(await counted()).toBe(computers + 2);
+  });
+  it('leaves the name My Company to the players', async () => {
+    const nameOf = async (as: string): Promise<string> => (await ask('GET', '/me', as)).view.me.company.name;
+    const wipe = async (as: string): Promise<void> => {
+      const { life, name } = (await ask('GET', '/me', as)).view.me.company;
+      await ask('POST', '/orders', as, { name: 'wipeAccount', args: { life, confirmName: name }, clientId: randomUUID() });
+      await week();
+    };
+    expect(E.nameOf(await world())).toBe(STARTER_NAME);
+    E.assertSound(await world());
+    const ann = await joined('Ann & Co'), ben = await joined('Ben & Co');
+    await wipe(ann.as);
+    expect(await nameOf(ann.as)).toBe('My Company');
+    await wipe(ben.as); // now another player has it
+    expect(await nameOf(ben.as)).toBe('My Company 2');
+  });
+  it('lets somebody join as My Company, and has an ordinary name once it is claimed', async () => {
+    const ann = await joined('My Company'), cleo = randomUUID();
+    await ask('POST', '/dev/claim', cleo);
+    expect((await ask('GET', '/me', cleo)).view.me.company).toMatchObject({ id: unowned, name: 'My Company 2' });
+    expect((await ask('GET', '/me', ann.as)).view.me.company.name).toBe('My Company');
+  });
+  it('is called My Company when it is claimed and no player has that name', async () => {
+    const cleo = randomUUID();
+    await ask('POST', '/dev/claim', cleo);
+    expect((await ask('GET', '/me', cleo)).view.me.company.name).toBe('My Company');
+    await week();
+    E.assertSound(await world());
+  });
+  it('has no store in the list of a city', () => {
+    const [w, ann, ben] = players('Ann', 'Ben'), stores = (played?: Set<string>): unknown[] => publicView(w, played).cities[0].stores;
+    for (const c of [ann, ben]) {
+      E.post(c.ledger, { cash: 50_000_000_00, paidIn: -50_000_000_00 }, c.cf, 'financing');
+      expect(E.build(c, 'C5', 0)).toBeNull();
+      const f = c.facilities.find((x) => x.recipe === 'C5')!; f.buildTicksLeft = 0; f.prestige = { now: c === ann ? 50 : 60 };
+    }
+    const row = (prestige: number) => ({ store: 'C5', company: null, standard: null, prestige });
+    expect(stores()).toEqual([row(60), row(50)]);
+    expect(stores(new Set([E.keyOf(ben)]))).toEqual([row(60)]);
   });
   it('stays in the list while the boards name it, but on no leaderboard', () => {
     const [w, ann, ben] = players('Ann', 'Ben'), played = new Set([E.keyOf(ben)]), names = (): unknown[] => publicView(w, played).companies.map((c) => c.name);

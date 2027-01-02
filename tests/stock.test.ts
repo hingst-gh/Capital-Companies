@@ -40,9 +40,10 @@ describe('targets a player sets', () => {
     // Nothing is sold yet: what is suggested is what it opens with.
     const first = E.stockView(s).rows;
     expect(first.length).toBeGreaterThan(5); for (const r of first) expect(r.suggestion, r.good).toEqual(r.target);
+    const opens = new Map((['C3', 'F18'] as const).flatMap((user) => E.stockGoods(user).map((good) => [E.stockKey(user, good), E.startingTarget(s, user, good)] as const)));
     weeks(s, 1);
     for (const r of first) expect(target(s, [r.user, r.good])).toEqual(r.target);
-    for (const user of ['C3', 'F18'] as const) for (const good of E.stockGoods(user)) { const t = target(s, [user, good]); expect(t).toEqual(E.startingTarget(s, user, good)); expect(t.min, `${user}:${good}`).toBeGreaterThan(0); expect(t.min).toBeLessThan(t.max); }
+    for (const user of ['C3', 'F18'] as const) for (const good of E.stockGoods(user)) { const t = target(s, [user, good]); expect(t).toEqual(opens.get(E.stockKey(user, good))); expect(t.min, `${user}:${good}`).toBeGreaterThan(0); expect(t.min).toBeLessThan(t.max); }
     const old = weeks(company(['C3', 'F18'], 3, { stockBySales: true }), 2);
     expect(old.stockTargets).toBeUndefined();
     const note = (x: GameState) => x.exceptions.filter((e) => e.text.startsWith('Starting stock targets set'));
@@ -51,10 +52,16 @@ describe('targets a player sets', () => {
   });
   it('start at four weeks of what a new building is expected to sell', () => {
     const s = weeks(company(['C3', 'F18']), 2), even = E.weeklyRoom(s, ...SHELF) / merchOf('C3').length, room = E.weeklyRoom(s, ...SUPPLY);
+    const value = (x: GameState, g: ProductId): number => E.startingStock(x, 'C3', g) * E.shelfRef(g), all = (x: GameState): number => merchOf('C3').reduce((a, g) => a + value(x, g), 0);
     expect(K.stockStartWeeks).toBe(4);
-    // A store: half an even split of its shelf a week, twice what the rule before gives one without sales.
-    expect(Math.abs(E.startingStock(s, ...SHELF) - 4 * even * K.merchFloor)).toBeLessThanOrEqual(1);
-    expect(Math.abs(E.startingStock(s, ...SHELF) - 2 * E.merchTargets({ ...s, lastLocal: {} }, s.tick + 1).get('F15')!.get('C3')!)).toBeLessThanOrEqual(2);
+    // A store: half its shelf a week, in all. Its goods share that as they shared last week's sales of all such stores.
+    expect(all(s) / (4 * K.merchFloor * E.weeklyRoom(s, ...SHELF) * E.shelfRef('F15'))).toBeCloseTo(1, 3);
+    const took = (g: ProductId): number => E.companiesOf(s).reduce((a, c) => a + (c.lastLocal?.[`m:C3:${g}`] ?? 0), 0) * E.shelfRef(g), [x, y] = [...merchOf('C3')].sort((a, b) => took(b) - took(a));
+    expect(value(s, x) / value(s, y)).toBeCloseTo(took(x) / took(y), 2);
+    // Where nobody has sold anything yet it is an even split, twice what the rule before gives a store without sales.
+    const bare = { ...E.cloneWorld(s), rivals: [], lastLocal: {} } as GameState; E.linkWorld(bare);
+    expect(Math.abs(E.startingStock(bare, ...SHELF) - 4 * even * K.merchFloor)).toBeLessThanOrEqual(1);
+    expect(Math.abs(E.startingStock(bare, ...SHELF) - 2 * E.merchTargets(bare, s.tick + 1).get('F15')!.get('C3')!)).toBeLessThanOrEqual(2);
     // A café: its customers of the first four weeks, 10%, 22%, 36.4% and 53.7% of a full week.
     expect(E.startingStock(s, ...SUPPLY) / room).toBeCloseTo(0.1 + 0.22 + 0.364 + 0.5368, 2);
   });
@@ -67,6 +74,24 @@ describe('targets a player sets', () => {
       expect(cost / E.estimate(s, store).stock!, store).toBeCloseTo(1, 2);
     }
   });
+  it('serve a store that sells mostly one of its goods as well as more stock would, for a year', () => {
+    const w = E.newGame(1, { personalCash: 8_000_000_00, injection: 7_000_000_00 });
+    E.advance(w, 60);
+    ok(E.build(w, 'C4', 1)); ready(w);
+    const full = E.cloneWorld(w);
+    const income = (x: GameState): number => E.netIncome(x.ledger), was = income(w);
+    weeks(w, 2);
+    // Furniture is most of what it sells, so it is most of what it starts with.
+    const worth = merchOf('C4').map((g) => target(w, ['C4', g]).max * E.shelfRef(g)), all = worth.reduce((a, n) => a + n, 0);
+    expect(worth[merchOf('C4').indexOf('M21')] / all).toBeGreaterThan(0.6); expect(Math.min(...worth) / all).toBeGreaterThan(0.02);
+    let out = 0;
+    const count = (x: GameState): void => { if (x.stockLog?.['C4:M21']?.out.at(-1)) out++; };
+    weeks(w, 46, count);
+    weeks(full, 48, (x) => { x.stockTargets = Object.fromEntries(E.stockGoods('C4').map((good) => { const n = E.mostStock(x, 'C4', good) / 2; return [E.stockKey('C4', good), { min: n, max: n }]; })); });
+    // With an even split it ran out of furniture nearly every week and lost money.
+    expect(out).toBeLessThan(5); expect(income(w) - was).toBeGreaterThan(0);
+    expect((income(w) - was) / (income(full) - was)).toBeGreaterThan(0.9);
+  }, 60_000);
   it('serve a store and a café that nobody looks after through the first month', () => {
     const s = weeks(company(['C3', 'F18'], 7), 1), full = E.cloneWorld(s);
     const plenty = (x: GameState): void => { x.stockTargets = {}; for (const user of ['C3', 'F18'] as const) for (const good of E.stockGoods(user)) { const n = E.mostStock(x, user, good); x.stockTargets[E.stockKey(user, good)] = { min: n, max: n }; } };

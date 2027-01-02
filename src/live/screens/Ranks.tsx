@@ -6,9 +6,8 @@ import { useDesktop, useTap } from '../desktop.ts';
 import { clean, count, money, pct } from '../format.ts';
 import { MONTH, Row, Screen, Table, Title, YEAR_MONTHS, many, monthYear } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
-import { behind, boardsOf, layOut, rowOf } from '../ranks.ts';
-import type { RankBoard, RankRow, Ranks as Answer } from '../ranks.ts';
-import type { PlayerView } from '../types.ts';
+import { behind, boardsOf, keepsOut, layOut, rowOf } from '../ranks.ts';
+import type { PlayerView, RankBoard, RankRow, Ranks as Answer } from '../types.ts';
 import { Chev, Panel } from '../ui.tsx';
 import { NONE, shortIndustry } from './Company.tsx';
 import type { OpenCompany } from './Company.tsx';
@@ -25,22 +24,25 @@ const BOARDS: Record<string, About> = {
 const about = (id: string): About => { const name = id.charAt(0).toUpperCase() + id.slice(1); return Object.hasOwn(BOARDS, id) ? BOARDS[id] : { name, title: name, figure: 'Figure', what: '' }; };
 const NOT_YET = 'Rankings are published after the first week resolves.', known = (x: number | null | undefined): x is number => typeof x === 'number' && Number.isFinite(x);
 
-/** A figure in the unit of its board. A rounded one has no decimal that says nothing. */
+/** About so much money: two digits that count, as the server rounds it, and no decimal after them. */
+const roughly = (cents: number): string => '~' + money(Number(cents.toPrecision(2))).replace(/(\d\d)\.0(?=[kMB])/, '$1');
+/** A figure in the unit of its board. */
 function figure(b: RankBoard, x: RankRow): string | null {
   if (!known(x.value)) return null;
+  if (x.rough && b.unit === 'money') return roughly(x.value);
   const text = b.unit === 'money' ? money(x.value) : b.unit === 'percent' ? pct(x.value, 1, about(b.id).change) : count(x.value);
   return x.rough ? '~' + clean(text) : text;
 }
 /** The small line under a name: what has to be known to read the row. */
 function under(b: RankBoard, x: RankRow): string | undefined {
   const a = about(b.id), months = x.monthsCovered, gap = x.me ? behind(b) : null, closed = !x.me && !x.listed && !known(x.value);
-  const by = gap && (b.unit === 'money' ? money(gap.by) : b.unit === 'percent' ? `${(gap.by * 100).toFixed(1)} pt` : count(gap.by));
+  const by = gap && (b.unit === 'money' ? (gap.rough ? roughly(gap.by) : money(gap.by)) : b.unit === 'percent' ? `${(gap.by * 100).toFixed(1)} pt` : count(gap.by));
   return [closed && 'private', !closed && a.change && !known(x.value) && 'too new', a.months && known(months) && months < YEAR_MONTHS && many(months, 'month'),
     // Less than what is shown would read as nothing.
-    gap && !/^(\$0|0\.0 pt)$/.test(by!) && `${gap.rough ? '~' : ''}${by} behind #${gap.rank}`].filter(Boolean).join(' · ') || undefined;
+    gap && !/^~?(\$0|0\.0 pt)$/.test(by!) && `${by} behind #${gap.rank}`].filter(Boolean).join(' · ') || undefined;
 }
 const asOf = (r: Answer, weekly: boolean | undefined): string => {
-  const d = r.asOf;
+  const d = r.closed;
   return weekly ? 'As of last week.' : known(d?.month) && known(d?.year) && d.month >= 1 && d.month <= YEAR_MONTHS && d.year >= 1 ? `As of the close of ${monthYear(((d.year - 1) * YEAR_MONTHS + d.month) * MONTH)}.` : '';
 };
 
@@ -87,9 +89,10 @@ export function Boards({ v, ranks, open, start, all: whole = false, chosen = nul
         {more > 0 && <button className="more" aria-expanded={false} onClick={() => setAll(true)}>{more} MORE<Chev dir="d" /></button>}
         {all && b.top.length > layOut(b, false).first.length && <button className="more" aria-expanded onClick={() => setAll(false)}>SHOW FEWER<Chev dir="u" /></button>}
         {near.length > 0 && <><div className="lbl pad">Around us</div><Table cols={cols(false)}>{near.map(row)}</Table></>}
-        {!b.mine && first.length > 0 && <p className="sub pad">We are not ranked here yet.</p>}
+        {!b.mine && first.length > 0 && <p className="sub pad">{v.me.company.frozen ? 'We are not ranked while our company is frozen.' : 'We are not ranked here yet.'}</p>}
         {all && b.total > b.top.length && <p className="sub pad">The list ends at #{b.top.at(-1)?.rank}.</p>}
-        {shown.some((x) => !x.me) && <p className="sub pad">{[rough && '~ means about.', hidden && 'A private company shows its place, not its figures.', `${tap} a company to see its places next to ours.`].filter(Boolean).join(' ')}</p>}
+        {(keepsOut(b) || shown.some((x) => !x.me)) && <p className="sub pad">{[rough && '~ means about.', hidden && 'A private company shows its place, not its figures.', keepsOut(b) && 'Private companies publish nothing, so those of other players are not ranked here.',
+          shown.some((x) => !x.me) && `${tap} a company to see its places next to ours.`].filter(Boolean).join(' ')}</p>}
       </Screen>
     </>
   );
@@ -97,13 +100,13 @@ export function Boards({ v, ranks, open, start, all: whole = false, chosen = nul
 
 /** One company on every board, next to ours. */
 function RivalPanel({ boards, rival, open, onClose }: { boards: RankBoard[]; rival: RankRow; open: OpenCompany; onClose: () => void }) {
-  const cell = (b: RankBoard, x: RankRow | null): Cell | string => { const text = x && figure(b, x); return !x ? NONE : text ? `#${x.rank} · ${text}` : `#${x.rank}`; }, rows = boards.map((b) => ({ b, them: rowOf(b, rival.companyId) }));
+  const cell = (b: RankBoard, x: RankRow | null): Cell | string => { const text = x && figure(b, x); return !x ? NONE : text ? `#${x.rank} · ${text}` : `#${x.rank}`; }, rows = boards.map((b) => ({ b, them: rowOf(b, rival.companyId) })), /** Private, and only on the board that has nothing to do with its books. */ out = !rival.listed && rows.every(({ b, them }) => !them || b.id === 'wealth');
+  const notes = [rows.some(({ them }) => them?.rough) && '~ means about.', rows.some(({ them }) => them && !them.listed && !known(them.value)) && 'This company is private: it shows its places, not its figures.',
+    out ? "This company is private and publishes nothing, so only its founder's wealth is ranked." : rows.some(({ b, them }) => !them || !b.mine) && 'A dash: not ranked there, or too far down to be shown.'].filter(Boolean);
   return (
     <Panel tall title={rival.name || rival.companyId} onClose={onClose}>
       <Table low cols={[['Board', 24], ['Them', 38], ['Us', 38]]}>{rows.map(({ b, them }) => <Row key={b.id} head={about(b.id).name} cells={[cell(b, them), cell(b, b.mine)]} />)}</Table>
-      {rows.some(({ them }) => them && !them.listed && !known(them.value)) && <p className="sub">This company is private: it shows its places, not its figures.</p>}
-      {rows.some(({ them }) => them?.rough) && <p className="sub">~ means about.</p>}
-      {rows.some(({ them }) => !them) && <p className="sub">A dash: it is not among the companies listed there.</p>}
+      {notes.length > 0 && <p className="sub" style={{ marginTop: 8 }}>{notes.join(' ')}</p>}
       <button className="more way-in" onClick={() => open(rival.companyId, 'RANKS')}>COMPANY FIGURES<Chev /></button>
     </Panel>
   );

@@ -2,8 +2,7 @@
 import { timeText } from './clock.ts';
 import { timeOfDay } from './format.ts';
 import { FROZEN } from './frozen.ts';
-import type { Ranks } from './ranks.ts';
-import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, PastStatements, Sent } from './types.ts';
+import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, PastStatements, Ranks, Sent } from './types.ts';
 
 export class LiveError extends Error {
   readonly code: ErrorCode;

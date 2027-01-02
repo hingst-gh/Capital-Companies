@@ -30,8 +30,11 @@ export type RankBoardId = 'wealth' | 'largest' | 'profit' | 'growth' | 'research
 export interface RankRow { rank: number; companyId: string; name: string; listed: boolean; value: number | null; rough: boolean; weeks: number; monthsCovered: number | null; me: boolean }
 /** `total`, and every rank, count only the companies the asker may see on this board. `around`: the two rows before the asker's, their own and the two after, when they are not in `top`; empty otherwise. */
 export interface RankBoard { id: RankBoardId; unit: 'money' | 'percent' | 'count'; total: number; top: RankRow[]; mine: RankRow | null; around: RankRow[] }
-/** `asOf`: the calendar date of the last finished week, `week` being 1 to 4 in its month. Before the first week has finished there are no boards. */
-export interface Ranks { asOf: { week: number; month: number; year: number }; boards: RankBoard[] }
+/**
+ * `asOf`: the calendar date of the last finished week, `week` being 1 to 4 in its month. `wealth` and `research` are of then. `closed`: the last closed month, which
+ * `largest`, `profit` and `growth` go up to; null before the first has closed. `boards` come in the order of `RankBoardId`. Before the first week has finished there are none.
+ */
+export interface Ranks { asOf: { week: number; month: number; year: number }; closed: { month: number; year: number } | null; boards: RankBoard[] }
 
 /** The asker's own part of the view. */
 export type OwnView = PlayerView['me'];

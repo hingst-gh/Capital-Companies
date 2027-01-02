@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LiveError, createClient } from '../src/live/client.ts';
 import { behind, boardsOf, layOut, rowOf } from '../src/live/ranks.ts';
-import type { RankBoard, RankRow, Ranks } from '../src/live/ranks.ts';
+import type { RankBoard, RankBoardId, RankRow, Ranks } from '../src/live/types.ts';
 import { sampleClient } from '../src/live/sample/client.ts';
 import type { Recording } from '../src/live/sample/client.ts';
 import { Boards, sayRanks } from '../src/live/screens/Ranks.tsx';
@@ -20,7 +20,7 @@ const us = (rank: number, more: Partial<RankRow> = {}): RankRow => row(rank, { c
 const rows = (from: number, to: number, mine?: RankRow): RankRow[] => Array.from({ length: to - from + 1 }, (_, n) => (mine?.rank === from + n ? mine : row(from + n)));
 /** A board as the server would cut it: the first hundred, ours, and two on either side of us. */
 const board = (total: number, mine: RankRow | null, more: Partial<RankBoard> = {}): RankBoard => ({ id: 'largest', unit: 'money', total, top: rows(1, Math.min(100, total), mine ?? undefined), mine, around: mine ? rows(Math.max(1, mine.rank - 2), Math.min(total, mine.rank + 2), mine) : [], ...more });
-const ranks = (...boards: RankBoard[]): Ranks => ({ asOf: { week: 105, month: 2, year: 3 }, boards });
+const ranks = (...boards: RankBoard[]): Ranks => ({ asOf: { week: 1, month: 3, year: 3 }, closed: { month: 2, year: 3 }, boards });
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, '\n').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\n+/g, '\n');
 const html = (r: Ranks, more: { start?: string; all?: boolean; chosen?: string } = {}): string => {
   const out = renderToStaticMarkup(createElement(Boards, { v, ranks: r, open: () => {}, ...more }));
@@ -34,7 +34,9 @@ describe('a board', () => {
     const text = shown(ranks(board(212, us(14)), board(212, us(3), { id: 'wealth' })));
     expect(text).toContain('Largest\n#14\nof 212\nWealth\n#3\nof 212\nLargest companies\n212 companies');
     expect(text).toContain('As of the close of Feb Y3.');
-    expect(shown(ranks(board(212, us(3), { id: 'wealth' })))).toContain('As of last week.');
+    for (const id of ['profit', 'growth'] as const) expect(shown(ranks(board(212, us(3), { id })))).toContain('As of the close of Feb Y3.');
+    for (const id of ['wealth', 'research'] as const) { const said = shown(ranks(board(212, us(3), { id }))); expect(said).toContain('As of last week.'); expect(said).not.toContain('Y3'); }
+    for (const closed of [null, undefined]) expect(shown({ ...ranks(board(212, us(14))), closed } as Ranks)).not.toMatch(/As of|Y\d/);
     expect(html(ranks(board(20, us(1)), board(20, us(2), { id: 'growth' })), { start: 'growth' })).toMatch(/class="kpi on" role="tab" aria-selected="true"[^>]*><span class="lbl">Growth/);
   });
   it('with us among the first rows has no neighbours after them, and says how far the next one is', () => {
@@ -52,8 +54,16 @@ describe('a board', () => {
     const within = ranks(board(60, us(41)));
     expect(places(shown(within))).toEqual([1, 2, 3, 4, 5, 39, 40, 41, 42, 43]); expect(shown(within)).toContain('50 MORE');
     expect(places(shown(within, { all: true }))).toEqual(rows(1, 60).map((x) => x.rank));
-    // Neighbours that are among the rows already shown do not come twice.
-    expect(places(shown(ranks(board(140, us(101))), { all: true }))).toEqual(rows(1, 103).map((x) => x.rank));
+  });
+  it('shows nobody twice, though our neighbours may have been sent among the first as well', () => {
+    for (const at of [101, 102]) {
+      const b = ranks(board(140, us(at))), near = [at - 2, at - 1, at, at + 1, at + 2];
+      expect(b.boards[0].around.filter((x) => b.boards[0].top.some((y) => y.companyId === x.companyId))).toHaveLength(103 - at);
+      expect(places(shown(b))).toEqual([1, 2, 3, 4, 5, ...near]); expect(shown(b)).toContain(`${at === 101 ? 93 : 94} MORE`);
+      expect(places(shown(b, { all: true }))).toEqual(rows(1, at + 2).map((x) => x.rank));
+    }
+    const top = rows(1, 3, us(2)), twice = { ...board(3, us(2)), top: [...top, top[2]], around: [...top, ...top] };
+    expect(places(shown(ranks(twice)))).toEqual([1, 2, 3]); expect(boardsOf(ranks(twice))[0].around).toEqual(top);
   });
   it('shows the months of a young company, and a dash where it is too new to have grown', () => {
     const young = [row(1, { monthsCovered: 5 }), us(2, { monthsCovered: 1 }), row(3)];
@@ -63,14 +73,21 @@ describe('a board', () => {
   });
   it('shows the place of a private company and no figure, and marks what is rounded', () => {
     const top = [row(1, { listed: false, value: null }), row(2, { rough: true, value: 40_000_000_00 }), us(3, { value: 1_234_500_00 })], text = shown(ranks(board(3, top[2], { top })));
-    expect(text).toContain('#1\nCompany 1\nprivate\n–\n'); expect(text).toContain('Company 2\n~$40.0M\n'); expect(text).toContain('Us\n~$38.8M behind #2\n$1.2M\n');
+    expect(text).toContain('#1\nCompany 1\nprivate\n–\n'); expect(text).toContain('Company 2\n~$40M\n'); expect(text).toContain('Us\n~$39M behind #2\n$1.2M\n');
     expect(text).toContain('~ means about. A private company shows its place, not its figures.');
-    const exact = shown(ranks(board(3, us(3)))); expect(exact).not.toContain('~'); expect(exact).not.toContain('private');
+    const exact = shown(ranks(board(3, us(3)))); expect(exact).not.toContain('~'); expect(exact).not.toMatch(/private|shows its place, not/);
     // Nothing is said about the distance to a company that shows no figure.
     expect(shown(ranks(board(2, us(2), { top: [top[0], us(2)] })))).not.toContain('behind');
   });
+  it('says once that private companies of others are left out, and only where they are', () => {
+    const OUT = 'Private companies publish nothing, so those of other players are not ranked here.', PLACE = 'A private company shows its place, not its figures.';
+    for (const id of ['largest', 'profit', 'growth', 'research'] as const) { const text = shown(ranks(board(3, us(2), { id }))); expect(text.split(OUT)).toHaveLength(2); expect(text).not.toContain(PLACE); }
+    for (const only of [board(1, us(1)), board(0, null)]) expect(shown(ranks(only))).toContain(OUT);
+    const all = board(3, us(3), { id: 'wealth', top: [row(1, { listed: false, rough: true }), row(2, { rough: true }), us(3)] });
+    for (const id of ['wealth', 'patents'] as RankBoardId[]) { const text = shown(ranks({ ...all, id })); expect(text).not.toContain(OUT); expect(text).not.toContain(PLACE); }
+  });
   it('that this app does not know is drawn by its name and unit, and missing parts do no harm', () => {
-    const text = shown(ranks({ ...board(3, us(2)), id: 'patents', unit: 'count', top: [row(1, { value: 12 }), us(2, { value: 7 }), row(3, { value: 0 })] }));
+    const text = shown(ranks({ ...board(3, us(2)), id: 'patents' as RankBoardId, unit: 'count', top: [row(1, { value: 12 }), us(2, { value: 7 }), row(3, { value: 0 })] }));
     expect(text).toContain('Patents\n#2\nof 3\n'); expect(text).toMatch(/Company 1\n12\n[^]*Us\n5 behind #1\n7\n/);
     expect(shown({ boards: [{ id: 'toString' }] } as unknown as Ranks)).toContain('No company is ranked here yet.');
     expect(shown(ranks({ ...board(1, null), top: [{ rank: 1, companyId: 'x9' } as RankRow] }))).toContain('#1\nx9\n');
@@ -84,7 +101,12 @@ describe('a chosen company', () => {
     const top = [row(1, { listed: false, value: null }), us(2, { value: 50_000_00 })], other = board(300, us(150), { id: 'growth', unit: 'percent' });
     const text = shown(ranks(board(2, top[1], { top }), { ...other, top: [], around: [us(150, { value: 0.1 })], mine: us(150, { value: 0.1 }) }), { chosen: 'x1' }), panel = text.slice(text.lastIndexOf('Board\n'));
     expect(panel).toContain('Largest\n#1\n#2 · $50.0k\nGrowth\n–\n#150 · +10.0%\n');
-    expect(panel).toContain('This company is private: it shows its places, not its figures.'); expect(panel).toContain('A dash: it is not among the companies listed there.'); expect(panel).toContain('COMPANY FIGURES');
+    expect(panel).toContain('This company is private: it shows its places, not its figures.'); expect(panel).toContain('A dash: not ranked there, or too far down to be shown.'); expect(panel).toContain('COMPANY FIGURES');
+  });
+  it('that is private is on the board of wealth alone, and the panel says why', () => {
+    const wealth = board(3, us(3), { id: 'wealth', top: [row(1, { listed: false, rough: true, value: 4_100_000_00 }), row(2, { rough: true }), us(3)] }), others = board(2, us(2), { top: [row(2, { rank: 1 }), us(2)], around: [] });
+    const text = shown(ranks(wealth, others), { chosen: 'x1' }), panel = text.slice(text.lastIndexOf('Board\n'));
+    expect(panel).toMatch(/Wealth\n#1 · ~\$4\.1M\n#3 · [^]*Largest\n–\n#2 · /); expect(panel).toContain("This company is private and publishes nothing, so only its founder's wealth is ranked."); expect(panel).not.toContain('A dash');
   });
   it('is found wherever it was sent', () => { const b = board(212, us(141)); expect([rowOf(b, 'x7')?.rank, rowOf(b, 'x142')?.rank, rowOf(b, 'x120'), rowOf({ ...b, around: [] }, US)?.rank]).toEqual([7, 142, null, 141]); });
 });
@@ -97,6 +119,8 @@ describe('the distance to the next company', () => {
     expect(at([row(1, { value: 4 }), us(1, { value: 4 })])).toBeNull();
     // Rounding can put the one before us behind us.
     expect(at([row(1, { value: 3, rough: true }), us(2, { value: 4 })])).toBeNull();
+    expect(at([row(1, { value: 890, rough: true }), us(2, { value: 885 })])).toBeNull();
+    expect(at([row(1, { value: 890, rough: true }), us(2, { value: 870 })])).toEqual({ by: 20, rank: 1, rough: true });
     expect(at([row(100, { value: 9 })], [us(101, { value: 4 })])).toEqual({ by: 5, rank: 100, rough: false });
     expect(at([row(100, { value: 9 })], [us(104, { value: 4 })])).toBeNull();
   });
@@ -129,7 +153,9 @@ describe('the sample', () => {
     expect(boards.map((b) => b.id)).toEqual(['wealth', 'largest', 'profit', 'growth', 'research']);
     for (const b of boards) {
       expect(b.total).toBe(b.top.length); expect(b.mine?.companyId).toBe(US);
-      for (const x of b.top) { const c = v.companies.find((y) => y.id === x.companyId); expect([c?.name, c?.listed]).toEqual([x.name, x.listed]); if (!x.me && !x.listed) expect(x.value).toBeNull(); }
+      // As the server sends them: everybody's wealth, rounded for others, and no private company but ours on the rest.
+      for (const x of b.top) { const c = v.companies.find((y) => y.id === x.companyId); expect([c?.name, c?.listed]).toEqual([x.name, x.listed]); expect(x.rough).toBe(!x.me && b.id === 'wealth'); expect(x.value).toBe(x.rough ? Number(x.value!.toPrecision(2)) : x.value); if (!x.me && !x.listed) expect(b.id).toBe('wealth'); }
+      b.top.forEach((x, n) => expect(x.rank).toBe(n && b.top[n - 1].value === x.value ? b.top[n - 1].rank : n + 1));
       shown(sample, { start: b.id, all: true, chosen: 'c14' });
     }
     await client.signOut(); await expect(client.ranks()).rejects.toMatchObject({ code: 'not_signed_in' });

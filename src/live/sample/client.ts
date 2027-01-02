@@ -1,8 +1,7 @@
 /** The server's place in the preview with sample data: it answers from what was recorded, and nothing leaves the page. See `docs/live-app.md`. */
 import { LiveError } from '../client.ts';
 import type { Client } from '../client.ts';
-import type { Ranks } from '../ranks.ts';
-import type { Account, Catalog, Clock, CompanyStatements, Me, Order, PastStatements } from '../types.ts';
+import type { Account, Catalog, Clock, CompanyStatements, Me, Order, PastStatements, Ranks } from '../types.ts';
 import { kept, keyOf, shifted } from './recording.ts';
 import type { Kept } from './recording.ts';
 

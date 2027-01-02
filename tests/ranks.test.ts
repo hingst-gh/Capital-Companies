@@ -35,8 +35,21 @@ describe('the figures', () => {
   beforeEach(() => { [w, ann, ben, cleo] = players('Ann', 'Ben', 'Cleo'); list(ann, ben, cleo); });
 
   it('says which week they are of', () => {
-    expect(seen(w, ann).asOf).toEqual({ week: 2, month: 1, year: 2 }); // tick 50
+    expect(seen(w, ann)).toMatchObject({ asOf: { week: 2, month: 1, year: 2 }, closed: { month: 12, year: 1 } }); // tick 50
     expect(seen(w, ann).boards.map((b) => [b.id, b.unit])).toEqual([['wealth', 'money'], ['largest', 'money'], ['profit', 'percent'], ['growth', 'percent'], ['research', 'count']]);
+  });
+  it('names the last closed month, and none before the first has closed', () => {
+    const s = E.newGame(3), closed = () => seen(s, null).closed;
+    expect(closed()).toBeNull();
+    for (const [weeks, month] of [[3, null], [1, 1], [3, 1], [1, 2]] as const) { for (let n = 0; n < weeks; n++) E.advanceTick(s); expect(closed(), `week ${s.tick}`).toEqual(month && { month, year: 1 }); }
+    for (const c of E.companiesOf(w)) c.tick = 52;
+    expect(seen(w, ann)).toMatchObject({ asOf: { week: 4, month: 1, year: 2 }, closed: { month: 1, year: 2 } });
+  });
+  it('comes in the same order for everybody, whoever is on it', () => {
+    const order = ['wealth', 'largest', 'profit', 'growth', 'research'];
+    for (const r of [seen(w, ann), seen(w, null), seen(pair(), null)]) expect(r.boards.map((b) => b.id)).toEqual(order);
+    const s = E.newGame(3); E.advanceTick(s); // nothing but wealth has rows
+    expect(seen(s, s).boards.map((b) => [b.id, b.total])).toEqual(order.map((id, n) => [id, n ? 0 : 1]));
   });
   it('largest: the sales of the last twelve closed months', () => {
     books(ann, [{ sales: 9_999_00, profit: 0, equity: 100_00 }, ...flat(11, 100_00, 0, 100_00)]); books(ben, flat(5, 1_000_00, 0, 100_00)); books(cleo, []);
@@ -186,7 +199,7 @@ describe('GET /ranks', () => {
     const s = E.newGame(3); expect(E.joinWorld(s, { name: 'Ben' })).not.toBeTypeOf('string');
     await open(s);
     const first = await ask(accounts[0]);
-    expect([first.status, first.body]).toEqual([200, { asOf: { week: 1, month: 1, year: 1 }, boards: [] }]);
+    expect([first.status, first.body]).toEqual([200, { asOf: { week: 1, month: 1, year: 1 }, closed: null, boards: [] }]);
     await runTick(db, () => new Date(clock), { worldId: 1, snapshotDir: dir, engineSha: 'abc', waitUntil: async (t) => { clock = Math.max(clock, +t); } });
     const a = await ask(accounts[0], { 'if-none-match': first.etag }), b = await ask(accounts[1]);
     expect([a.status, a.cache]).toEqual([200, 'private, no-cache']);

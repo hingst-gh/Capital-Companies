@@ -88,6 +88,11 @@ describe('a new building', () => {
     const items = P.buildLines({ ...serve(rich, preview('build', args)), complexity: far }, null, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load: v.me.company.load });
     expect(text(items)).toContain('Complexity load afterwards: 34.2 of 28\nAdmin drag: 25.9% → 54.9%');
   });
+  it('says who does not buy it all: households for what stays in a city, companies for the rest', () => {
+    const lines = (recipe: 'F18' | 'C1') => { const p = serve(rich, preview('build', { recipe, city: 0 })); return text(P.buildLines({ ...p, estimate: { ...p.estimate, demandLimited: true } } as typeof p, null, { recipe, tenure: 'buy', equip: true, credit: 0, load: v.me.company.load })); };
+    expect(lines('F18')).toContain('Households there would not buy'); expect(lines('F18')).not.toContain('Companies would not buy');
+    expect(lines('C1')).toContain('Companies would not buy'); expect(lines('C1')).not.toContain('Households there');
+  });
   it('has the line on customers for a café, from the server itself', () => {
     const p = serve(rich, preview('build', { recipe: 'F18', city: 0 })), weeks = (p.estimate as { opening?: { weeks: number } }).opening?.weeks; expect(weeks).toBeGreaterThan(0);
     expect(text(P.buildLines(p, null, { recipe: 'F18', tenure: 'buy', equip: true, credit: 0, load: v.me.company.load }))).toContain(`gains customers over about ${weeks} weeks`);

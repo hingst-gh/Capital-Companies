@@ -283,6 +283,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ### Buildings
 
 - A company can build any type of building in any city and in any of its districts. The price covers the shell, and the land if it is bought. Machines are bought separately once the building stands, and the build screen orders a normal set unless the player says otherwise.
+- Before building, a preview estimates what the new site would earn a week once it is full. Companies share their orders for a service among all makers at the going price, so while a site of ours that sells such a service is being built or still filling up, one more is credited only with the customers it would add.
 - Buildings can be enlarged level by level, with no highest level. Output grows in step with the level and the cost grows faster. Each further building the company owns costs more to put up.
 - Building, enlarging and automating all take weeks.
 - **Changed:** there are no shifts. The player sets the crew as a share of the normal crew. Too few or too many both work less well for each Employee.
@@ -453,6 +454,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Each holds blocks of buildings, sized at the start to what households need all the way down the supply chain.
 - **The return target.** Prices are balanced so that one well-run building, standing alone, earns about the owner's target return a year (10%). The owner said on 2027-01-01 that the target is meant before the company's overhead, and may change with balance and tuning. It is therefore defined as the building's own return on what it cost to build (shell, machines and bought land, plus shelf stock for a store), after income tax and the flat selling cost of 3% of revenue, and before the admin charge that grows with the size of the company. By that measure the catalog sits at about 10.8% (seed 1, week 60, products near target). The calibration (`npm run gen:returns`) and the build preview still show the figure after the admin charge as well, which is about 9.9% for a small company and about 8.9% at the Complexity cap. Nothing was recalibrated for the new wording.
 - They set prices from their full costs plus a target return. They grow when their buildings are full, shrink when buildings stand idle, and move work to cheaper cities.
+- A computer-run company that makes a service sold to companies plans what its own buildings used last week, not what its own stores will need, as stores buy services on the exchange. Service work that nobody bought counts as idle time, so it does not grow on it.
 - At the opening they do not make every product. Machines, most construction services, financial services and most government products are left to players or imports.
 - When a player opens up a product that no computer-run company makes, one of them may enter it later.
 - Their owners refinance them a limited number of times. After that they can fail like any other company.

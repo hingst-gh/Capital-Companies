@@ -60,7 +60,7 @@ import { agingResearch, researchLately, researchQuality, researchWeek, withResea
 import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } from './licences.ts';
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
-import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -642,6 +642,16 @@ export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> 
       needs.set(i.productId, (needs.get(i.productId) ?? 0) + Math.ceil(cap * i.qty));
     }
   }
+  return needs;
+}
+/**
+ * What a company plans to use of each product in the week. For a computer-run company that is less than `weeklyNeeds` of a service sold to companies: see
+ * `ownWork`. What it planned on top would be work for nobody, on offer beside everybody else's.
+ */
+function plannedNeeds(s: GameState, tick: number): Map<ProductId, number> {
+  const needs = weeklyNeeds(s, tick);
+  if (!s.ai) return needs;
+  for (const id of needs.keys()) if (!RECIPES[id].storable && !isConsumerProduct(id)) needs.set(id, ownWork(s, id, tick));
   return needs;
 }
 function ownOutput(s: GameState, tick: number): Map<ProductId, number> {
@@ -1516,7 +1526,7 @@ export function workAhead(s: GameState, f: Facility): { made: number; grade: Gra
 function produce(run: Run, tick: number): void {
   const s = run.c;
   const T = tunedRecipes();
-  const needs = run.needs = weeklyNeeds(s, tick);
+  const needs = run.needs = plannedNeeds(s, tick);
   const parts = parParts(s, tick);
   const par = run.par;
   const pool = run.pool, local = run.local;
@@ -2176,6 +2186,14 @@ function close(run: Run, tick: number): void {
         text: `${RECIPES[id].name} unsold · ${Math.round((h.qty - reserve) / weekly)} wk of output`,
         note: 'Stock is piling up at our ask. Cash is tied up until it sells.' });
   }
+  // A computer-run maker of a service sold to companies was as busy as the work that found a taker, and all its sites shared that work. What is left
+  // over is delivered next week, so counted as it was done it would read as a full week for ever, and the maker would go on growing.
+  if (s.ai) for (const id of new Set(s.facilities.map((f) => f.recipe))) {
+    if (RECIPES[id].storable || isConsumerProduct(id) || isStore(id)) continue;
+    const sites = s.facilities.filter((f) => f.recipe === id), all = sites.reduce((a, f) => a + capacityOf(f, tick), 0);
+    const taken = sites.reduce((a, f) => a + capacityOf(f, tick) * f.lastUtil, 0) - (pool.get(id)?.qty ?? 0);
+    for (const f of sites) f.lastUtil = all > 0 ? Math.max(0, taken) / all : 0;
+  }
   for (const [id, p] of pool) {
     if (p.qty > 0 && !isConsumerProduct(id) && !isStore(id) && !run.joint) revenue += sell(s, id, p, p.qty);
     if (p.qty > 0) {
@@ -2360,7 +2378,11 @@ export function advanceTick(s: GameState): void {
   const matched = runs.length > 1 ? clearExchange(s, runs) : {};
   // Freight paid this week goes to the carriers that had the capacity; the public carrier takes the rest.
   settleHaul(s, runs, still);
-  for (const run of runs) run.c.lastLocal = run.soldLocal;
+  for (const run of runs) {
+    // In a week in which no company bought a service at all, such as a realm's first, a computer-run maker of it has not lost its custom.
+    if (run.c.ai) for (const f of run.c.facilities) { const key = `x:${f.recipe}`, had = run.c.lastLocal?.[key]; if (had && !RECIPES[f.recipe].storable && !(s.wanted?.[f.recipe])) run.soldLocal[key] ??= had; }
+    run.c.lastLocal = run.soldLocal;
+  }
   // How full the realm's computer-run makers of each good really ran last week, against their best-case capacity,
   // smoothed over about a year. They price on it together, so one falling behind does not price itself out.
   {

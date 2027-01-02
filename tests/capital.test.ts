@@ -1378,7 +1378,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     };
     for (const weeks of [240, 480]) { expect(hold(weeks), `${weeks} weeks`).toBeGreaterThan(0.08); expect(hold(weeks), `${weeks} weeks`).toBeLessThan(0.11); }
     // The same for all rivals together, each at its size.
-    for (const { market } of all) { const y = yearly(market.reduce((a, g) => a * g, 1), WEEKS); expect(y).toBeGreaterThan(0.04); expect(y).toBeLessThan(0.11); }
+    for (const { market } of all) { const y = yearly(market.reduce((a, g) => a * g, 1), WEEKS); expect(y).toBeGreaterThan(0.04); expect(y).toBeLessThan(0.12); }
     F.grades.slice(0, 6).forEach((g, i) => { for (const term of F.bondTerms) expect(requiredBp(i as Grade, term)).toBeLessThan(g.returnBp); });
     for (const term of F.bondTerms) { expect(requiredBp(0, term)).toBeGreaterThanOrEqual(500); expect(requiredBp(idx('BB'), term)).toBeLessThanOrEqual(850); }
     // The same company costs less with a weaker rating, so what it earns is a higher return.

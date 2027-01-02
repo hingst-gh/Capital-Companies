@@ -82,7 +82,7 @@ export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o:
       : [row('Profit after tax', of(e, (x) => x.afterTax, usd), { kind: 'b', tone: e && (e.afterTax ?? 0) < 0 ? 'bad' : 'good' }), row('Return on what it costs, a year', of(e, (x) => x.roic, pct))]),
     you(lab ? 'With a normal crew and all its supplies, at today\'s prices. Research is measured in points of 100, where 100 is the most advanced active company. A lab brings in no money by itself.' : "With a normal crew, at today's prices."),
     !!fills && you(`A new one gains customers over about ${many(fills, 'week')}. The figure above is once it is full.`),
-    e?.demandLimited && you("Households there would not buy a full building's output at the market price.", ),
+    e?.demandLimited && you(p?.market.local === false ? "Companies would not buy a full building's output at the market price: what they order is shared with other makers and with our own buildings, those still being built or filling up too." : "Households there would not buy a full building's output at the market price."),
     e?.early && you(`Nobody else in the realm makes this yet. While you are the only maker it returns about ${pct(e.early.roic, 0)} a year. The figure above is what to expect once a competitor opens.`),
     { head: 'What it costs' }, row('Building, paid now', of(p, (x) => x.shell, usd)),
     row(o.tenure === 'rent' ? 'Land' : 'Land, paid now', o.tenure === 'rent' && !(p?.landNow) ? 'rented' : of(p, (x) => x.landNow, usd)), row('Paid now, in all', of(p, (x) => x.payNow, usd), { kind: 'b' }), ...moneyRows(m, o.credit),

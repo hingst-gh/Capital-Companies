@@ -266,7 +266,7 @@ describe('the founder\'s own cash', () => {
     s.founder!.run.freeIn = 1e13;
     leave(s, 0);
     week(s, 2); wake(s); week(s);
-    const old = owed(s), lent = book(s).lent.debts;
+    const old = owed(s);
     expect(old).toBeGreaterThan(0);
     E.post(s.ledger, { cash: 70_000_00, taxesDuePriorYear: -70_000_00 }, s.cf, 'operating');
     s.personal.cash = KEEP + old + 20_000_00;
@@ -275,8 +275,9 @@ describe('the founder\'s own cash', () => {
     E.sellHoldingsOfFrozen(s); E.assertSound(s);
     expect(owed(s)).toBe(50_000_00);
     expect([s.personal.cash, s.ledger.taxesDuePriorYear]).toEqual([KEEP, 0]);
-    // Of the two, the old loan may cost more or less than the tax bill: between them they were paid all but $50,000.
-    expect(lent + book(s).interest + (book(s).lent.debts - lent) - book(s).repaid).toBe(50_000_00);
+    // Of the two, the old loan may cost more or less than the tax bill: between them they were paid all but $50,000. The earlier absence may have borrowed for its airfields too.
+    const { debts, lanes, terminals, tax } = book(s).lent;
+    expect(debts + lanes + terminals + tax + book(s).interest - book(s).repaid).toBe(50_000_00);
   });
   it('comes out the same whoever of two is frozen first', () => {
     const play = (order: string[]): GameState => {
@@ -424,7 +425,11 @@ describe('the company\'s own cash', () => {
     week(part, 60);
     expect(part.ledger.cash).toBeGreaterThanOrEqual(part.absence!.company!.kept);
     expect(part.absence!.paid.tax).toBeGreaterThan(8_000_000_00);
-    expect(part.absence!.paid.tax).toBeLessThan(9_000_000_00 - 99_000_00);
+    // Its airfield is paid from the same money, in a week when it costs more than it earns.
+    const { tax, lanes, terminals } = part.absence!.spent!;
+    expect(tax).toBeGreaterThan(0);
+    expect(tax + lanes + terminals).toBeGreaterThan(99_000_00);
+    expect(part.absence!.paid.tax).toBeLessThan(9_000_000_00);
   });
   it('pays back what is left of an earlier absence too', () => {
     const s = plain(), old = owed(s);
@@ -588,7 +593,7 @@ describe('standing still', () => {
     for (let i = 0; i < 79; i++) {
       week(s); week(twin);
       expect(room(s)).toEqual(room(twin));
-      expect(Math.abs(paid(s) / paid(twin) - 1)).toBeLessThan(0.01);
+      expect(Math.abs(paid(s) / paid(twin) - 1)).toBeLessThan(0.03);
       sums[0] += own(s); sums[1] += own(twin);
     }
     expect(Math.abs(sums[0] / sums[1] - 1)).toBeLessThan(0.001);

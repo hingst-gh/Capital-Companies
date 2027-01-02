@@ -643,6 +643,45 @@ function idleService(s: GameState, id: ProductId, city: number): number {
   const gaining = made > 0 && unsold < (made * (1 - 1 / K.customGrowth)) / 2 && (local || companiesOf(worldOf(s)).length > 1);
   return gaining ? unsold : sites.reduce((a, f) => a + (f.lastNote.startsWith('Limited') ? capacityOf(f, s.tick + 1) * (1 - f.lastUtil) : 0), unsold);
 }
+/**
+ * Milli-units a week of a service that a computer-run company plans for its own buildings: what they needed for the work they found takers for last week.
+ * Its stores are not among them, as they buy services on the exchange. A building that ran short of something, or has no week behind it, is planned at full.
+ */
+export function ownWork(c: GameState, id: ProductId, tick: number): number {
+  let need = 0;
+  for (const f of c.facilities) {
+    if (isStore(f.recipe)) continue;
+    const busy = f.lastUtil > 0 && !f.lastNote.startsWith('Short of') ? f.lastUtil : 1;
+    for (const i of inputsOf(f)) if (i.productId === id && !i.optional) need += Math.ceil(capacityOf(f, tick) * busy * i.qty);
+  }
+  return need;
+}
+/** What a building of ours makes, or will make once it is changed over. */
+const becomes = (f: Facility): ProductId => f.retool?.to ?? f.recipe;
+/** Milli-units a week it can do with its crew and machines in place, also while it is being built or changed over. */
+const whenReady = (f: Facility): number => tunedRecipes()[becomes(f)].capacityMilli * levelScale(f.retool?.level ?? f.level) * staffOutputFactor(becomes(f), f.staffPct);
+/**
+ * Milli-units a week one more site of a service sold to companies would sell, while a site of ours is not full yet: under construction, or still gaining
+ * customers. Null where all of ours are full, or we have none. Companies share their orders among all makers at the going price, by what each has on
+ * offer. So our sites are first given the customers they will end up with, and the new one gets what it adds to that.
+ */
+function customersForAnother(s: GameState, id: ProductId, size: number, replaces?: Facility): number | null {
+  // What homes buy is counted by city. Freight, and a service that no computer-run company makes, sell to others than companies.
+  if (sellsLocally(id) || !fillsSlowly(s, id)) return null;
+  const ours = s.facilities.filter((f) => f !== replaces && !f.paused && becomes(f) === id);
+  if (!ours.some((f) => f.buildTicksLeft > 0 || f.retool || f.lastUtil < 0.999)) return null;
+  const all = ours.reduce((a, f) => a + whenReady(f), 0);
+  const wanted = s.wanted?.[id] ?? 0, offered = s.offered?.[id] ?? 0;
+  // A realm's first weeks have no sales to go by.
+  if (s.tick < 4 || wanted <= 0 || offered <= 0) return null;
+  const others = Math.max(0, offered - (s.lastLocal?.[`x:${id}`] ?? 0) - (s.wip?.[id]?.qty ?? 0));
+  const sells = (most: number): number => {
+    let sold = 0;
+    for (let week = 0; week < K.ticksPerYear; week++) { const offer = Math.min(most, sold * K.customGrowth + most * K.customStart); sold = offer * Math.min(1, wanted / (others + offer)); }
+    return sold;
+  };
+  return sells(all + size) - sells(all);
+}
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
 /** Last week's sales, from the flows the tick recorded. */
 export function trailingRevenue(s: GameState): number {
@@ -690,7 +729,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   if (local && isConsumerProduct(recipe) && !t.def.storable) {
     // It cannot be shipped, so it sells only to this city's households, less what our sites there already make.
     let mine = 0;
-    if (extraSite) for (const f of s.facilities) if (f.recipe === recipe && (f.city ?? 0) === city) mine += capacityOf(f, s.tick + 1) / 1000;
+    if (extraSite) for (const f of s.facilities) if (becomes(f) === recipe && (f.city ?? 0) === city && f !== site.replaces) mine += (f.buildTicksLeft > 0 || f.retool ? whenReady(f) : capacityOf(f, s.tick + 1)) / 1000;
     const reach = Math.max(0, ((local.demand[recipe] ?? 0) * K.baseSellShare * traffic) / 1000 - mine);
     if (reach < units) { units = reach; demandLimited = true; }
   }
@@ -698,6 +737,9 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     // A service we already run with idle hours or unsold work has no customers waiting for another site.
     const spare = idleService(s, recipe, city);
     if (spare > 0) { units = Math.max(0, units - spare / 1000); demandLimited = true; }
+    // Sites of ours that are being built or filling up will want customers too.
+    const left = customersForAnother(s, recipe, units * 1000, site.replaces);
+    if (left !== null && left < units * 1000) { demandLimited ||= left < units * 970; units = left / 1000; }
   }
   // A store sells only what the city's shoppers buy, and they have other stores to go to.
   const outlook = isStore(recipe) && !s.ai && s.tick >= 4 ? storeOutlook?.(s, recipe, city, Math.round(units * 1000), traffic, quality, extraSite) ?? null : null;

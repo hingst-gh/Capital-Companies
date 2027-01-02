@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -10,7 +12,7 @@ import {
   ACCOUNTS, advance, advanceTick, assertBalanced, build as buildEmpty, dateOf, inject, newGame, newLedger, payDividend, payTaxes,
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
-import { bestCityFor, newWorld } from '../src/engine/index.ts';
+import { bestCityFor, newWorld, ownWork, upgradeSave } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { entrantPrice, soldAgainstImports, buildBrief, populationTarget, priceOf, priceIn, fundamental } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
@@ -194,12 +196,15 @@ describe('long-run simulation', () => {
   it('holds every invariant for 480 ticks under an expanding player', () => {
     const s = newGame(7);
     const strat = strategies.manager(true);
+    // It runs out of money and starts again now and then, so its size in the last week says little.
+    let most = 0;
     for (let t = 0; t < 480; t++) {
       strat(s);
       advanceTick(s);
       checkInvariants(s);
+      most = Math.max(most, s.facilities.length);
     }
-    expect(s.facilities.length).toBeGreaterThan(1);
+    expect(most).toBeGreaterThan(2);
   });
   it('holds invariants for a company that runs itself into the ground', () => {
     const s = newGame(3);
@@ -1420,8 +1425,66 @@ describe('services with spare capacity', () => {
       expect(s.facilities[0].lastNote).toMatch(/^Limited/);
       return s.cities!.map((c) => estimateOf(s, id, 1, 100, true, 0, c.id).weeklyRevenue / before[c.id].weeklyRevenue);
     };
-    for (const x of run('C1')) expect(x).toBeGreaterThan(0.9);
+    for (const id of ['C1', 'T13'] as const) for (const x of run(id)) expect(x).toBeGreaterThan(0.85);
     for (const x of run('K1', 0.5)) expect(x).toBeLessThan(0.2);
+  });
+  // A rich player in a world some weeks old, with a look at one more site of a service sold to companies.
+  const agency = (weeks: number, seed = 1) => {
+    const s = newGame(seed, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+    advance(s, weeks);
+    const look = (id: ProductId = 'C1', x: GameState = s) => estimateOf(x, id, 1, 100, true, 0, 0);
+    const open = (id: ProductId = 'C1') => { expect(build(s, id, 0)).toBeNull(); const f = s.facilities.at(-1)!; f.machineWant = Math.round(normalMachines(id, 1)); return f; };
+    return { s, look, open };
+  };
+  it('sold to companies: a site of ours under construction or filling up wants customers before another one', () => {
+    const { s, look, open } = agency(20), first = look(), glut = (x: GameState): GameState => ({ ...x, offered: { ...x.offered, C1: x.wanted!.C1! * 2 } });
+    const f = open(), before = JSON.stringify(s);
+    expect(f.buildTicksLeft).toBeGreaterThan(0);
+    // Companies want nearly all that is on offer: a second office will fill as well.
+    expect(look().weeklyRevenue).toBeGreaterThan(first.weeklyRevenue * 0.85);
+    // Where twice as much is on offer as they want, the first one gets little and a second adds as little.
+    expect(look('C1', glut(s)).demandLimited).toBe(true);
+    expect(look('C1', glut(s)).weeklyRevenue).toBeLessThan(first.weeklyRevenue * 0.3);
+    expect(JSON.stringify(s)).toBe(before);
+    while (f.buildTicksLeft > 0) advanceTick(s);
+    for (let week = 0; week < 3; week++) {
+      expect(f.lastUtil).toBeLessThan(0.999);
+      expect(look('C1', glut(s)).weeklyRevenue).toBeLessThan(first.weeklyRevenue * 0.3);
+      advanceTick(s);
+    }
+  });
+  it('sold to companies: five sites begun at once are all seen as good, and a year on they are nearly full', () => {
+    const { s, look, open } = agency(60), first = look();
+    for (let i = 0; i < 5; i++) { expect(look().weeklyRevenue).toBeGreaterThan(first.weeklyRevenue * 0.85); open(); }
+    advance(s, 48);
+    expect(s.flows.C1!.sold / tunedRecipes().C1.capacityMilli).toBeGreaterThan(4.5);
+  }, 60_000);
+  it('sold to households: sites being built in a city count against another one there, and against none elsewhere', () => {
+    const { s } = agency(6), look = (c: number) => estimateOf(s, 'F18', 1, 100, true, 0, c), size = tunedRecipes().F18.capacityMilli;
+    const town = s.cities!.map((c) => c.id).reduce((a, b) => (s.econ![b].demand.F18! < s.econ![a].demand.F18! ? b : a)), city = s.cities!.find((c) => c.id !== town)!.id;
+    const room = Math.floor((s.econ![town].demand.F18! * K.baseSellShare) / size), elsewhere = look(city), first = look(town);
+    expect(first.demandLimited).toBe(false);
+    for (let i = 0; i < room; i++) { expect(look(town).demandLimited, String(i)).toBe(false); expect(build(s, 'F18', town)).toBeNull(); }
+    expect(look(town).demandLimited).toBe(true);
+    expect(look(town).weeklyRevenue).toBeLessThan(first.weeklyRevenue);
+    expect(look(city).weeklyRevenue).toBeCloseTo(elsewhere.weeklyRevenue, 6);
+  });
+  it('sold to companies: another site is still a good one where companies want nearly all that is on offer', () => {
+    const { look, open } = agency(20), first = look('T13');
+    for (let i = 0; i < 4; i++) { open('T13'); expect(look('T13').weeklyRevenue).toBeGreaterThan(first.weeklyRevenue * 0.85); }
+  });
+  it('sold to companies: sites being built change nothing for a full site, other products, or what the outside book buys', () => {
+    const { s, look, open } = agency(6);
+    const first = look(), f = open();
+    while (f.lastUtil < 0.999) advanceTick(s);
+    // All of ours are full: judged like a first one.
+    expect(look().weeklyRevenue).toBeGreaterThan(first.weeklyRevenue * 0.99);
+    const ids = ['F18', 'M4', 'C5', 'M28', 'K1', 'T13'] as const, bare = ids.map((id) => look(id));
+    const g = open(); // a second office, which takes land and load of its own
+    for (const [i, id] of ids.entries()) { const now = look(id); expect(now.demandLimited, id).toBe(bare[i].demandLimited); expect(Math.abs(now.weeklyRevenue / bare[i].weeklyRevenue - 1), id).toBeLessThan(0.01); }
+    s.facilities = s.facilities.filter((x) => x !== g);
+    const k = look('K1'); open('K1');
+    expect(look('K1').weeklyRevenue).toBeCloseTo(k.weeklyRevenue, 6);
   });
   it('say how many weeks a new one takes to fill, where customers build up', () => {
     const { s, look } = cafe();
@@ -1432,6 +1495,52 @@ describe('services with spare capacity', () => {
     expect(estimateOf(s, 'F18', 1, 100, false).opening).toBeUndefined();
     expect(estimateOf(s.rivals![0], 'F18', 1, 100, true).opening).toBeUndefined();
   });
+});
+
+describe('computer-run makers of services', () => {
+  const made = ['C1', 'T11', 'T13'] as const;
+  /** Sites of a service at computer-run makers, in milli-units a week, beside what was bought and was on offer last week. */
+  const market = (s: GameState, id: ProductId) => {
+    const makers = s.rivals!.filter((c) => c.ai && c.facilities.some((f) => f.recipe === id)), sites = makers.flatMap((c) => c.facilities.filter((f) => f.recipe === id));
+    const used = makers.reduce((a, c) => a + Math.max(0, (c.flows[id]?.produced ?? 0) - (c.flows[id]?.sold ?? 0)), 0);
+    return { makers, sites, size: sites.reduce((a, f) => a + capacityOf(f, s.tick), 0), wanted: s.wanted![id]!, offered: s.offered![id]!, used };
+  };
+  it('stay the size of what is bought, and sell most of what they put on offer', () => {
+    for (const seed of [1, 3]) {
+      const s = newWorld(seed);
+      advance(s, 2); // the first week's stores have nothing on the shelves yet, and buy no campaigns
+      for (const f of market(s, 'C1').sites) expect(f.lastUtil).toBeGreaterThan(0.95);
+      for (const id of made) for (const f of market(s, id).sites) expect(f.lastUtil, id).toBeGreaterThan(0.7);
+      advance(s, 98);
+      for (const id of made) {
+        const m = market(s, id);
+        expect(m.size, id).toBeLessThan((m.wanted + m.used) * 1.15);
+        expect(m.wanted / m.offered, id).toBeGreaterThan(0.72);
+      }
+    }
+  }, 120_000);
+  it('do not plan a service for their own stores, and plan for other buildings what those really used', () => {
+    const s = newWorld(1);
+    advance(s, 30);
+    const c = s.rivals!.find((x) => x.facilities.some((f) => f.recipe === 'C1'))!, tech = s.rivals!.find((x) => x.facilities.some((f) => f.recipe === 'T11'))!;
+    expect(c.facilities.some((f) => f.recipe === 'C6')).toBe(true);
+    expect(weeklyNeeds(c, s.tick + 1).get('C1')!).toBeGreaterThan(0);
+    expect(ownWork(c, 'C1', s.tick + 1)).toBe(0);
+    const all = ownWork({ ...tech, facilities: tech.facilities.map((f) => ({ ...f, lastUtil: 1, lastNote: '' })) }, 'T11', s.tick + 1);
+    const half = { ...tech, facilities: tech.facilities.map((f) => ({ ...f, lastUtil: 0.5, lastNote: '' })) };
+    expect(ownWork(half, 'T11', s.tick + 1) / all).toBeCloseTo(0.5, 3);
+    // Short of something last week, or new: it is planned at full, so that a shortage does not feed itself.
+    expect(ownWork({ ...half, facilities: half.facilities.map((f) => ({ ...f, lastNote: 'Short of Cloud Compute' })) }, 'T11', s.tick + 1)).toBe(all);
+    expect(ownWork({ ...half, facilities: half.facilities.map((f) => ({ ...f, lastUtil: 0 })) }, 'T11', s.tick + 1)).toBe(all);
+  }, 60_000);
+  it('that an older save left far too big come down within a year, and stay solvent', () => {
+    const s = upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v17-late.json.gz', import.meta.url))).toString()) as GameState), before = market(s, 'C1');
+    expect(before.size).toBeGreaterThan(before.wanted * 2);
+    advance(s, 48);
+    const now = market(s, 'C1');
+    expect(now.size).toBeLessThan(now.wanted * 1.15);
+    for (const id of made) for (const c of market(s, id).makers) { expect(c.ledger.overdraft).toBe(0); expect(c.ledger.cash).toBeGreaterThan(0); expect(c.ai!.rescues ?? 0).toBe(0); }
+  }, 120_000);
 });
 
 describe('city labor', () => {

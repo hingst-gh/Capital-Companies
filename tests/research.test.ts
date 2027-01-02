@@ -117,7 +117,7 @@ describe('the quality of what is made', () => {
     const level = Math.round(100 * K.research.computerLevel), seen = new Set<ProductId>();
     E.computersOf(s).forEach((c, i) => c.facilities.forEach((f, k) => {
       const was = E.computersOf(plain)[i].facilities[k].lastQuality, v = E.researchShare(s, f.recipe), gap = E.rivalQualityGap(f.recipe);
-      if (v === 0) expect(f.lastQuality).toBe(was);
+      if (v === 0) expect(f.lastQuality).toBeCloseTo(was, 9);
       else if (was > 0) { seen.add(f.recipe); expect(f.lastQuality).toBeCloseTo((1 - v) * (was + gap) + v * level - gap, 6); }
     }));
     expect([...seen].sort()).toEqual([STORE, FACTORY]);
